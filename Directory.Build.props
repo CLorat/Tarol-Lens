@@ -1,0 +1,15 @@
+<Project>
+  <!-- As a Tarol application builds: warnings are errors, AOT-ready, no reflection-based JSON. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsAotCompatible Condition="'$(IsTestProject)' != 'true'">true</IsAotCompatible>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- the model, its generated backend and its host code: a checkout of Tarol-Language beside this repository -->
+    <TarolLanguage>$(MSBuildThisFileDirectory)../Tarol-Language</TarolLanguage>
+    <TarolVersion>0.8.0-beta.8</TarolVersion>
+  </PropertyGroup>
+</Project>

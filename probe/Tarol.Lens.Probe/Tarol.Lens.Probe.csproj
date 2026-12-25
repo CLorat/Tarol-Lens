@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Attached to a Tarol host from outside (DOTNET_STARTUP_HOOKS): the host's code and references stay as they are. The Tarol
+       assemblies are the host's own, so none is copied here. Development only; Native AOT has no startup hooks. -->
+  <PropertyGroup>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Tarol" Version="$(TarolVersion)" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>
