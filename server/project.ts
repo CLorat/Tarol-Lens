@@ -155,12 +155,13 @@ export const routesOf = (model: ModelIR): [string, string, string][] => model.co
     ...c.commands.filter(x => !x.internal).map(x => [routeOf.command(c, x), x.name]), ...c.views.map(x => [routeOf.view(c, x), x.name]), ...c.lists.map(x => [routeOf.list(c, x), x.name]),
 ].map(([r, name]): [string, string, string] => [...r!.split(' ') as [string, string], name!]));
 
-/** What the viewer shows of the model in this folder. The history is empty when the folder isn't in a git repository. */
-export async function projectData(o: { key: string, title: string, folder: string, start?: unknown }) {
+export type History = Awaited<ReturnType<typeof history>>;
+/** What the viewer shows of the model in this folder. The history is empty when the folder isn't in a git repository; `before`: read already, it doesn't change while the lens runs. */
+export async function projectData(o: { key: string, title: string, folder: string, start?: unknown, before?: History }) {
     const { model, files, diagnostics } = await loadFolder(o.folder), errors = diagnostics.filter(d => d.severity === 'error');
     if (errors.length) throw new Error(`the model has errors:\n${errors.slice(0, 10).map(d => `  ${d.file}:${d.line}: ${d.message}`).join('\n')}`);
     const texts = files.map(path => ({ path, text: readFileSync(join(o.folder, path), 'utf8') }));
-    let changes: Awaited<ReturnType<typeof history>> = [];
-    try { changes = await history(git(o.folder, 'rev-parse', '--show-toplevel').trim(), git(o.folder, 'rev-parse', '--show-prefix').trim().replace(/\/$/, '')); } catch { /* no git here, or a shallow copy */ }
+    let changes: History = o.before ?? [];
+    if (!o.before) try { changes = await history(git(o.folder, 'rev-parse', '--show-toplevel').trim(), git(o.folder, 'rev-parse', '--show-prefix').trim().replace(/\/$/, '')); } catch { /* no git here, or a shallow copy */ }
     return { model, data: { key: o.key, title: o.title, model, files: texts, ...(await positions(texts)), history: changes, coverage: coverage(model), csharp: csharp(model), routes: routesOf(model), words, ...(o.start ? { start: o.start } : {}) } };
 }

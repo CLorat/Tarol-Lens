@@ -40,6 +40,8 @@ export class Graph {
     reactions = new Map<string, string[]>();
     /** field-level flow: from → to, with what is computed on the way */
     flows: { from: string; to: string; via?: string }[] = [];
+    /** The model was read again and only its tests differ: whoever holds this graph sees them. */
+    renew(p: Project) { Object.assign(this.p, p); }
     constructor(readonly p: Project) {
         for (const c of p.model.contexts) {
             const put = (kind: Kind, name: string, docs: string[] = [], labels: Labels = {}, of?: string) => { const id = `${kind === 'react' ? 'cmd' : kind}:${c.name}.${name}`; this.items.set(id, { id, kind, name: name.split('.').at(-1)!, ctx: c.name, docs, labels, ...(of ? { of } : {}) }); return id; };

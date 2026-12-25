@@ -8,12 +8,13 @@
     import { domain, onStage, type OnStage } from '../people';
     import Lanes from '../Lanes.svelte';
     import Outside from '../Outside.svelte';
-    import { Reader, compare, modelTest, browserTest, type Msg, type System, type Played, type Playing as PlayingTest, type Stage, type Step } from '../live';
+    import { Reader, compare, contextOf, modelTest, browserTest, type Msg, type System, type Played, type Playing as PlayingTest, type Stage, type Step } from '../live';
     import StageBar from '../StageBar.svelte';
     import Tray from '../Tray.svelte';
     import Fire from '../Fire.svelte';
     import Tests, { type Told } from '../Tests.svelte';
     import Playing from '../Playing.svelte';
+    import Scenario from '../Scenario.svelte';
     import { standIns } from '../standins';
     let { g, go }: { g: Graph; go: (id: string) => void } = $props();
     interface Recording { size: [number, number]; frames: [number, string][]; log: Msg[] }
@@ -94,7 +95,7 @@
         last = held.length ? [held[0], mine.findLast(s => s.kind === 'event' && asOf?.waiting.some(w => w.id === s.m['id']))?.ref].filter(x => x !== undefined) : [at?.ref, from?.ref].filter(x => x !== undefined); if (c && last.length) setTimeout(() => { c.show(last); }, 30); });
     const frame = $derived.by(() => { if (!rec) return null; const next = all[shown], t = next ? next.s : Infinity; let f = rec.frames[0]?.[1] ?? null; for (const [s, d] of rec.frames) if (s <= t + 30) f = d; return f; });
     const verdict = $derived(shown === all.length && all.length ? compare(g, all, standIns, roles) : null);
-    const code = $derived(tab === 'model' ? modelTest(g, all.slice(0, shown), roles) : tab === 'browser' ? browserTest(all.slice(0, shown)) : '');
+    const code = $derived(tab === 'browser' ? browserTest(all.slice(0, shown)) : '');
     let copied = $state(false); const copy = () => { void navigator.clipboard.writeText(code).then(() => { copied = true; setTimeout(() => { copied = false; }, 1500); }); };
     // the tray keeps step with the picture; the clock and the switches show how it is
     const asOf = $derived.by(() => { const next = all[shown]; return (next ? stages.findLast(x => x.s < next.s) : undefined) ?? (next ? stages[0] : stages.at(-1)); }), current = $derived(mode === 'live' ? stages.at(-1) : asOf);
@@ -133,7 +134,8 @@
             {#if now}{#key now.key}<div class="say {now.kind}"><b>{now.title}</b><span>{now.sub}</span>{#if now.ms}<time>{now.ms < 10 ? now.ms.toFixed(1) : Math.round(now.ms)} ms</time>{/if}
                 {#if event && (!playing || shown === all.length)}<span class="fires"><button onclick={() => { ask({ what: 'again', event: event['id'] }); }}>Deliver again</button><button onclick={() => { firing = event; tab = null; }}>As if …</button></span>{/if}
                 {#if mode === 'live' && now.kind === 'call' && outside.some(s => s.calls.some(c => c.waits && c.n === now.m['call']))}<span class="fires"><button onclick={() => { show(`~${now.m['system']}`); }}>Answer it</button></span>{/if}</div>{/key}{/if}
-            {#if tab}<div class="made"><header><b>{tab === 'model' ? 'As a test of the model' : 'As a browser test'}</b><button onclick={copy}>{copied ? 'Copied' : 'Copy'}</button><button onclick={() => { tab = null; }} aria-label="Close">✕</button></header><pre>{code}</pre></div>{/if}
+            {#if tab === 'model'}<Scenario {g} context={contextOf(g, all.slice(0, shown))} made={name => modelTest(g, all.slice(0, shown), roles, name)} live={mode === 'live'} {play} close={() => { tab = null; }} />
+            {:else if tab}<div class="made"><header><b>As a browser test</b><button onclick={copy}>{copied ? 'Copied' : 'Copy'}</button><button onclick={() => { tab = null; }} aria-label="Close">✕</button></header><pre>{code}</pre></div>{/if}
             {#if firing}{#key firing['id']}<Fire event={firing} title={String(firing['type']).split(/[.+]/).at(-1)!} {ask} close={() => { firing = null; }} />{/key}{/if}
         </div>
         {#if asOf}<Tray stage={asOf} {ask} readonly={mode !== 'live'} />{/if}

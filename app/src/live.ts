@@ -248,6 +248,8 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
     const persons = says.has('person') && theirs.size ? [...named].filter(n => !theirs.has(n) && n !== 'system').map(n => { const r = [...new Set((people[n] ?? []).map(k => roles.find(x => x.claim === k)?.name).filter(x => x !== undefined))]; return r.length ? `person ${n}: ${r.join(', ')}` : `// The lens doesn't know the roles of ${n}: declare who it is, person ${n}: …`; }) : [];
     return `${persons.map(p => `${p}\n`).join('')}${persons.length ? '\n' : ''}/// Recorded from the running product.\ntest ${name} {\n${out.join('\n')}\n}\n`;
 }
+/** The context a recorded test belongs to: that of the first command it runs. */
+export const contextOf = (g: Graph, steps: Step[]) => steps.map(s => g.commands.get(s.ref ?? '')?.c.name).find(c => c !== undefined) ?? g.p.model.contexts[0]!.name;
 /** The same as a browser test: what everybody did, and what the host has to have recorded by then. */
 export function browserTest(steps: Step[], name = 'recorded'): string {
     const q = (s: unknown) => JSON.stringify(s), out: string[] = [], acts: string[] = [], alone = !steps.some(s => s.kind === 'act' && s.m['by']);
