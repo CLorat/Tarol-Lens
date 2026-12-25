@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Attached to a Tarol host from outside (DOTNET_STARTUP_HOOKS): the host's code stays as it is, and the Tarol assemblies are the
+       host's own. Development only; Native AOT has no startup hooks. The npm package carries the same assembly. -->
+  <PropertyGroup>
+    <IsAotCompatible>false</IsAotCompatible>
+    <IsPackable>true</IsPackable>
+    <Description>The part of Tarol Lens that runs inside a Tarol host, in Development only: it lets the lens hold the host's time, workers and lists, see what the host records, and play the model's tests on it. Attached with DOTNET_STARTUP_HOOKS; the host's code stays as it is.</Description>
+    <PackageTags>tarol;ddd;event-sourcing;debugging;testing;development</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Tarol" Version="$(TarolVersion)" />
+  </ItemGroup>
+  <!-- No Tarol generators: their module initializer loads Tarol, and the hook also runs in processes without it (dotnet run). ExcludeAssets
+       doesn't reach the analyzers of Tarol's own dependencies. -->
+  <Target Name="_WithoutTarolGenerators" BeforeTargets="CoreCompile" DependsOnTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('Tarol.'))" />
+    </ItemGroup>
+  </Target>
+</Project>

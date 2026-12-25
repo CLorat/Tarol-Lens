@@ -1,12 +1,16 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading.Channels;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Tarol.Changes;
+using Tarol.Changes.AspNetCore;
 using Tarol.Persistence;
 
 namespace Tarol.Lens;
@@ -30,17 +34,23 @@ sealed class Stage
         public bool Asked { get; set; }
         public bool Running { get; set; }
         public (Guid, string) Key => (Event.Event.EventId, Reaction);
+        public string? Tenant => TenantOf(Event);
         public (string, Guid, string) Line => (Event.StreamType, Event.Event.StreamId, Reaction);
     }
 
     readonly Channel<object?> _out = Channel.CreateUnbounded<object?>();
     readonly Uri _lens;
     readonly LensClock _clock;
+    readonly People _people = new();
     readonly Lock _gate = new();
     readonly List<Work> _waiting = [];
     readonly HashSet<(Guid, string)> _ended = [];
     readonly Dictionary<Guid, PositionedEvent> _events = [];
     bool _holdsWork;
+    /// <summary>The tenants tests were played in: what waits there isn't shown beside the product's own work.</summary>
+    readonly HashSet<string> _stories = [];
+    string? _story;
+    (DateTimeOffset At, bool Running) _own;
     GlobalPosition? _listsEnd;
     readonly bool _holdLists;
     GlobalPosition _seen;
@@ -75,6 +85,8 @@ sealed class Stage
         services.TryAddSingleton(new InfrastructureClock(TimeProvider.System));
         Decorate<IOutbox>(services, o => HeldOutbox.Of(o, this));
         Decorate<IEventFeed>(services, f => HeldFeed.Of(f, this));
+        // a host without the ASP.NET Core framework doesn't have the types People needs
+        if (services.Any(d => d.ServiceType.FullName == "Tarol.Changes.AspNetCore.ChangeEndpointOptions")) _people.Wrap(services);
     }
 
     static void Decorate<T>(IServiceCollection services, Func<T, T> wrap) where T : class
@@ -104,10 +116,18 @@ sealed class Stage
             if (_feed is null || _rows is null) Problem("This host has no event feed or no reaction worker: there is nothing the lens could hold.");
             foreach (var name in services.GetServices<IHostedService>().Select(h => h.GetType().Name).Where(n => n is "JobHost" or "MessagingHost").Distinct())
                 Problem(name == "JobHost" ? "This host has jobs. The lens can't hold them yet: they run by themselves." : "This host receives messages. The lens can't hold them yet: they arrive by themselves.");
+            // where the host put the model's commands and lists: a host may map them below a group, and the findings where it likes
+            _out.Writer.TryWrite(_people.Wrapped ? new { t = "host", routes = Routes(services), findings = Routes(services, "TarolFindings").FirstOrDefault() } : new { t = "host", routes = Array.Empty<string>(), findings = (string?)null });
             Changed();
             _ = Task.Run(() => Forever(Listen));
         });
     }
+
+    static string[] Routes(IServiceProvider services, string? name = null)
+        => [.. (services.GetService<EndpointDataSource>()?.Endpoints ?? []).OfType<RouteEndpoint>()
+            .Where(e => name is null ? e.Metadata.GetMetadata<TarolEndpointMetadata>() is not null : e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name)
+            .SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Select(m => $"{m} /{e.RoutePattern.RawText?.TrimStart('/')}") ?? [])
+            .Distinct().Order(StringComparer.Ordinal)];
 
     async Task Forever(Func<Task> what)
     {
@@ -246,12 +266,17 @@ sealed class Stage
             }
     }
 
+    static string? TenantOf(PositionedEvent p) => p.Event.Context.Tenant.Match<string?>(static t => t.ToString(), static () => null);
+
+    /// <summary>Whether this work belongs to what is on the stage: the story of the test that plays, or the product's own.</summary>
+    bool OnStage(Work w) => _story is null ? w.Tenant is null || !_stories.Contains(w.Tenant) : w.Tenant == _story;
+
     static object Told(PositionedEvent p, string t, string? how = null, Guid? origin = null)
     {
         var (r, e) = (p.Event, p.Event.Event.Event);
         return new
         {
-            t, how, origin, id = r.EventId, stream = r.StreamId, streamType = p.StreamType, entity = r.Event.EntityId, version = r.Event.Version, type = e.GetType().FullName,
+            t, how, origin, id = r.EventId, tenant = TenantOf(p), position = $"{p.Position.Transaction}.{p.Position.Position}", stream = r.StreamId, streamType = p.StreamType, entity = r.Event.EntityId, version = r.Event.Version, type = e.GetType().FullName,
             at = t == "event" ? (object)r.RecordedAt : TimeProvider.System.GetUtcNow().ToUnixTimeMilliseconds(), data = JsonSerializer.SerializeToElement(e, e.GetType(), Json), who = r.Context.Actor.ToString(),
             correlation = r.Context.CorrelationId.ToString(), causation = r.Context.CausationId.Match<string?>(static c => c.ToString(), static () => null),
         };
@@ -271,7 +296,8 @@ sealed class Stage
                 // a running clock isn't told every moment: the page counts on from here
                 clock = new { running = _clock.Running, now = _clock.Running ? (DateTimeOffset?)null : now, ahead = _clock.Running ? Math.Round((now - TimeProvider.System.GetUtcNow()).TotalSeconds) : 0 },
                 work = _holdsWork ? "held" : "runs", lists = _listsEnd is null ? "run" : "held", behind = _listsEnd is { } end ? _events.Values.Count(e => e.Position > end) : 0,
-                waiting = _waiting.Select(w => new
+                story = _story,
+                waiting = _waiting.Where(OnStage).Select(w => new
                 {
                     id = w.Event.Event.EventId, reaction = w.Reaction, type = w.Event.Event.Event.Event.GetType().FullName, stream = w.Event.Event.StreamId, who = w.Event.Event.Context.Actor.ToString(),
                     dueAt = w.DueAt, timer = w.Timer, attempts = w.Attempts, error = w.LastError, retryAt = w.RetryAt, asked = w.Asked, running = w.Running,
@@ -306,17 +332,58 @@ sealed class Stage
         string Text(string name) => ask.GetProperty(name).GetString()!;
         switch (Text("what"))
         {
+            // its answer follows everything recorded before it: see Tell
+            case "sync": return null;
+            case "key": _people.Key = Text("key"); return null;
+            case "story": Begin(Guid.Parse(Text("tenant")).ToString(), DateTimeOffset.Parse(Text("at"), CultureInfo.InvariantCulture)); return null;
+            case "at" when _story is null: return "Only a test's own story has its own time.";
+            case "at": _clock.Set(DateTimeOffset.Parse(Text("at"), CultureInfo.InvariantCulture)); return null;
+            case "end-story": End(); return null;
             case "time" when ask.GetProperty("ms").GetDouble() < 0: return "Time never goes back.";
             case "time": _clock.Move(TimeSpan.FromMilliseconds(ask.GetProperty("ms").GetDouble())); return null;
             case "clock": _clock.Run(ask.GetProperty("run").GetBoolean()); return null;
             case "work": lock (_gate) { _holdsWork = ask.GetProperty("hold").GetBoolean(); foreach (var w in _waiting) w.Asked = false; } return null;
             case "lists": { var end = ask.GetProperty("hold").GetBoolean() ? await Head() : (GlobalPosition?)null; lock (_gate) _listsEnd = end; return null; }
             case "update-lists": { var end = await Head(); lock (_gate) if (_listsEnd is not null) _listsEnd = end; return null; }
+            case "lists-follow": return await ListsFollow();
             case "run": return Ask((Guid.Parse(Text("event")), Text("reaction")));
             case "run-all": return await RunAll();
             case "again": case "as-if": return await Fire(Text("what"), Guid.Parse(Text("event")), ask.TryGetProperty("data", out var data) ? data : null);
             default: return $"The lens asked for {Text("what")}, which this probe doesn't know.";
         }
+    }
+
+    /// <summary>
+    /// A test plays in a tenant of its own, at its own time: nothing has happened there, so it may begin earlier than the product's
+    /// clock says. The product's own work and time wait until it is over.
+    /// </summary>
+    void Begin(string tenant, DateTimeOffset at)
+    {
+        lock (_gate)
+        {
+            if (_events.Values.Any(e => TenantOf(e) == tenant)) throw new InvalidOperationException("A story begins in a tenant where nothing has happened yet.");
+            if (_story is null) _own = (_clock.GetUtcNow(), _clock.Running);
+            _story = tenant; _stories.Add(tenant); _holdsWork = true;
+            foreach (var w in _waiting) w.Asked = false;
+        }
+        _clock.Set(at);
+    }
+
+    void End()
+    {
+        lock (_gate) { if (_story is null) return; _story = null; }
+        _clock.Set(_own.At); if (_own.Running) _clock.Run(true);
+    }
+
+    /// <summary>Waits until every list knows everything that is recorded: a rule may count a list's rows, and a list follows a moment later.</summary>
+    async Task<string?> ListsFollow()
+    {
+        if (ListsEnd is not null) return "The lists stand still.";
+        var head = await Head(); using var late = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        foreach (var list in _services!.GetServices<Tarol.Queries.ProjectionHost>())
+            try { await list.WaitFor(head, TimeSpan.FromSeconds(10), late.Token); }
+            catch (OperationCanceledException) { return $"{list.Name} had not caught up after 10 seconds."; }
+        return null;
     }
 
     async Task<GlobalPosition> Head()
@@ -349,7 +416,7 @@ sealed class Stage
             bool busy;
             lock (_gate)
             {
-                foreach (var w in _waiting.Where(w => !w.Asked && !w.Running && w.DueAt <= _clock.GetUtcNow()).ToArray())
+                foreach (var w in _waiting.Where(w => OnStage(w) && !w.Asked && !w.Running && w.DueAt <= _clock.GetUtcNow()).ToArray())
                     if (!tried.Contains(w.Key) && Ask(w.Key) is null) tried.Add(w.Key);
                 busy = _waiting.Any(w => (w.Asked && w.RetryAt is null) || w.Running);
             }

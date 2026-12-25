@@ -1,6 +1,7 @@
 namespace Tarol.Lens;
 
-/// <summary>The host's business clock while the lens is attached: it stands still, is moved on, or runs. It never goes back.</summary>
+/// <summary>The host's business clock while the lens is attached: it stands still, is moved on, or runs. Within a story it never
+/// goes back; only a new story, in a tenant where nothing has happened yet, may begin at another time (<see cref="Set"/>).</summary>
 sealed class LensClock(bool running) : TimeProvider
 {
     readonly Lock _gate = new();
@@ -23,6 +24,12 @@ sealed class LensClock(bool running) : TimeProvider
     public void Run(bool run)
     {
         lock (_gate) (_at, _since, _running) = (Now(), System.GetUtcNow(), run);
+    }
+
+    /// <summary>Stands still at this moment, earlier or later: for a test's own story, and back from it.</summary>
+    public void Set(DateTimeOffset at)
+    {
+        lock (_gate) (_at, _since, _running) = (at, System.GetUtcNow(), false);
     }
 
     DateTimeOffset Now() => _running ? _at + (System.GetUtcNow() - _since) : _at;
