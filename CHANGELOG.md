@@ -8,8 +8,19 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 ## [0.8.0]
 
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
+A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs that one, whose reaction worker leaves out what is slow.
 
-### Added
+### In 0.8.0-beta.10: people without a sign-in, and calls that wait
+
+- Several people on the stage also work with a product whose development host takes every request for one person: without `page.as` the lens tells
+  the host who sits in each pane, with the roles of `people`, in the tenant the product gives. Everybody was that one person before. Who signed in by
+  hand in a pane stays who they are.
+- While a call to a system outside waits for its answer, everything else goes on, and *Run all that is due* no longer stops at it. Four calls of the
+  same effect run at once, a fifth says that it waits for room.
+
+### In 0.8.0-beta.9
+
+#### Added
 
 - `tarol-lens test`: plays the tests of a model on the running product, over its own API, in a tenant and at a time of their own. It says
   why a test can't be played instead of skipping it. Exit code 1 when one fails.

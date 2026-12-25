@@ -74,7 +74,7 @@ async function live(product: Product, port: number): Promise<number> {
     const { host, page } = product.config; if (!host) throw new ProductProblem(`${product.folder} has no tarol-lens.json with a "host", so the lens can't start the product. "tarol-lens show" opens the model alone.`);
     const more = { live: true, ...(page ? { page: { open: page.open ?? '/', ...(page.as ? { as: page.as } : {}) } } : {}), systems: Object.entries(product.config.systems ?? {}).map(([name, s]) => ({ name, title: s.title ?? name, answers: [...new Set(Object.values(s.receives ?? {}).flatMap(r => Object.keys(r.answers)))], sends: Object.entries(s.sends ?? {}).map(([what, x]) => ({ what, about: JSON.stringify(x.data ?? {}).includes('{call.') })) })) }, first = await files(product, more), { history } = first, data = new Map<string, string>([listed([product]), first.file]); let { model } = first;
     const url = host.url.replace(/\/$/, ''), refused = (why: string) => ({ ok: false, why }); let play: Play | undefined, all = false;
-    const busy = () => refused(`${product.title} still waits for ${outside.missing} to answer, and its worker does nothing else until then. Answer that call first.`);
+    const busy = () => refused(`${product.title} still waits for ${outside.missing} to answer, and a test moves its clock. Answer that call first.`);
     const leave = async () => { if (!play) return; outside.drop(); await play.leave(); play = undefined; };
     /** The lens' own page plays a test step by step, or all of them. */
     const plays: Record<string, (body: { context: string; test: string }) => Promise<object>> = {
@@ -110,7 +110,7 @@ async function live(product: Product, port: number): Promise<number> {
         '/system/send': async b => outside.send(String(b.system), String(b.what), b.call === undefined ? undefined : Number(b.call)),
         '/system/again': async b => outside.again(Number(b.message)),
     };
-    const stage: Stage = new Stage({ port, pages: parts.pages, agent: parts.agent, data, ...(page ? { page: new URL(page.url) } : {}), greet: () => outside.any ? [{ t: 'systems', systems: outside.state }] : [], routes: (path, body) => { const does = ([plays, systems, scenarios] as Record<string, ((body: any) => Promise<object>) | undefined>[]).map(x => x[path]).find(x => x !== undefined); return all && does ? Promise.resolve(refused('The tests play.')) : does?.(body); } });
+    const stage: Stage = new Stage({ port, pages: parts.pages, agent: parts.agent, data, ...(page ? { page: new URL(page.url), signsIn: !!page.as } : {}), greet: () => outside.any ? [{ t: 'systems', systems: outside.state }] : [], routes: (path, body) => { const does = ([plays, systems, scenarios] as Record<string, ((body: any) => Promise<object>) | undefined>[]).map(x => x[path]).find(x => x !== undefined); return all && does ? Promise.resolve(refused('The tests play.')) : does?.(body); } });
     const outside = new Systems(stage, product.config.systems ?? {}, url); await stage.listen(); if (outside.any) await outside.listen(port && port + 2); stage.seat(people(product, model));
     if (page?.run) start('page', page.run, product.folder, { ...page.env }).catch((e: Error) => { console.error(e.message); });
     console.log(`${product.title} is starting …`); await connect(product, stage, outside, url);
