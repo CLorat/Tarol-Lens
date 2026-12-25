@@ -80,10 +80,18 @@ FAIL ReturnPricesTheRide, 24 ms
 ## What a test does there
 
 * It gets a tenant of its own, where nothing has happened, and stands at the test's time. The product's data stays as it is.
-* A person has the roles the model declares (`person rita: Rider`, after 0.8.0-beta.8). Without that they get the fewest that may run their commands.
+* A person has the roles the model declares (`person rita: Rider`). Without that they get the fewest that may run their commands.
 * `then reactions` and `later` run what is due; between steps nothing runs by itself.
 * A command only a reaction runs is played by letting the waiting reaction go. When none waits, the test isn't playable.
 * A list is read after it has caught up.
+
+* `from OtherTest` plays that test's steps first; `then emits Issued { … } -> bill` names the invoice for the steps after it.
+
+## From a mistake to a test
+
+In `live`: do it by hand, open *Model test*, change what is wrong to what should have happened, *Save in the model*, *Play it*. It fails until the
+product is mended. The file is `scenarios/<name>.tarol` in the model's folder; run `tarol generate` after it, and commit both. A comment `// Here …`
+marks what the language can't say. After a test played, a recording starts `from` it.
 
 ## Common mistakes
 
