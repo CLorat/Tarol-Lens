@@ -21,9 +21,10 @@ async function main(args: string[]): Promise<number> {
     const command = ['live', 'show', 'test'].includes(rest[0] ?? '') ? rest.shift()! : 'live', folder = (p: string) => existsSync(p) && statSync(p).isDirectory();
     const port = Number(options.get('--port') ?? 4800); if (!Number.isInteger(port) || port < 0 || port > 65534) return usage('--port needs a port');
     if (command === 'show') { const no = rest.find(p => !folder(p)); return no ? usage(`${no} is no folder`) : show((rest.length ? rest : ['.']).map(productIn), port); }
-    const product = productIn(rest[0] && folder(rest[0]) ? rest.shift()! : '.');
-    if (command === 'test') return test(product, rest, options);
-    return rest.length ? usage(`${rest[0]} is no folder`) : live(product, port);
+    const at = rest[0] && folder(rest[0]) ? rest.shift()! : '.';
+    // what is left names tests; a mistyped folder must not blame the current one
+    if (rest.length && (command === 'live' || !['tarol.json', 'tarol-lens.json'].some(f => existsSync(join(at, f))))) return usage(`${rest[0]} is no folder`);
+    return command === 'test' ? test(productIn(at), rest, options, port) : live(productIn(at), port);
 }
 function usage(problem?: string): number {
     const out = problem ? console.error : console.log; if (problem) out(`tarol-lens: ${problem}\n`); out(USAGE); return problem ? 2 : 0;
@@ -47,9 +48,9 @@ const start = (name: string, run: string, cwd: string, env: Record<string, strin
 /** Starts the host with the probe and waits until it has connected; when somebody else starts it, says how. */
 async function connect(product: Product, stage: Stage, url: string): Promise<void> {
     const host = product.config.host!, env = { ...attached(parts.probe, `http://127.0.0.1:${stage.port}`), ASPNETCORE_URLS: url, ...host.env };
-    if (!host.run) console.log(`Start the host with\n  DOTNET_STARTUP_HOOKS=${parts.probe}\n  LENS_URL=${env.LENS_URL}\n  ASPNETCORE_ENVIRONMENT=Development`);
+    if (!host.run) console.log(`Waiting for the host. Reference the NuGet package Tarol.Lens in it and start it (Debug, Development) with\n  TAROL_LENS_URL=${env.TAROL_LENS_URL}`);
     const died = host.run ? start('host', host.run, product.folder, env) : new Promise<never>(() => { /* not ours */ });
-    let slow: ReturnType<typeof setTimeout> | undefined; const late = new Promise<never>((_, no) => { if (host.run) slow = setTimeout(() => { no(new ProductProblem(`the host did not connect within 3 minutes. Is it a Tarol host, does it run as Development, and does it keep DOTNET_STARTUP_HOOKS and LENS_URL?\n${running[0]!.tail.slice(-15).map(l => `  ${l}`).join('\n')}`)); }, 180_000); });
+    let slow: ReturnType<typeof setTimeout> | undefined; const late = new Promise<never>((_, no) => { if (host.run) slow = setTimeout(() => { no(new ProductProblem(`the host did not connect within 3 minutes. Is it a Tarol host, does it run as Development, and does it keep DOTNET_STARTUP_HOOKS and TAROL_LENS_URL?\n${running[0]!.tail.slice(-15).map(l => `  ${l}`).join('\n')}`)); }, 180_000); });
     try { await Promise.race([stage.ready(), died, late]); } finally { clearTimeout(slow); }
     if (host.run) died.catch((e: Error) => { console.error(e.message); });
 }
@@ -93,11 +94,12 @@ async function live(product: Product, port: number): Promise<number> {
 /** Until Ctrl C. */
 const forever = () => new Promise<void>(ok => { for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => { ok(); }); });
 
-async function test(product: Product, names: string[], options: Map<string, string>): Promise<number> {
+async function test(product: Product, names: string[], options: Map<string, string>, port: number): Promise<number> {
     const { config } = product; if (!config.host) throw new ProductProblem(`${product.folder} has no tarol-lens.json with a "host": how the product runs.`);
     const { loadFolder } = await import('../../Tarol-Language/packages/language/src/index.ts'), { model, diagnostics } = await loadFolder(product.model); if (diagnostics.some(d => d.severity === 'error')) throw new ProductProblem(`the model has errors; run "tarol check ${product.folder}"`);
     const tests = testsOf(model as ModelIR, names), known = new Set(tests.flatMap(t => [t.test.name, `${t.context}.${t.test.name}`])), missing = names.filter(n => !known.has(n)); if (missing.length) throw new ProductProblem(`no test ${missing.join(', ')}`);
-    const stage = new Stage({ port: 0, pages: parts.pages, agent: parts.agent }); await stage.listen();
+    // a host that somebody else starts has to know the port
+    const stage = new Stage({ port: config.host.run ? 0 : port, pages: parts.pages, agent: parts.agent }); await stage.listen();
     for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => { stop(); process.exit(130); });
     // a host of its own on a port of its own, beside whatever runs already
     const url = config.host.run ? `http://127.0.0.1:${await freePort()}` : config.host.url.replace(/\/$/, ''), began = performance.now(); await connect(product, stage, url); const up = performance.now(), results: Result[] = [];

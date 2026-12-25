@@ -1,0 +1,35 @@
+// What the command says when it is used wrongly, and that a release that doesn't fit is stopped.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+const version = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
+const run = (file: string, args: string[], cwd = '.') => { const r = spawnSync(process.execPath, [file, ...args], { cwd, encoding: 'utf8', timeout: 20_000 }); return { code: r.status, text: r.stdout + r.stderr }; };
+const lens = (...args: string[]) => run('npm/dist/tarol-lens.js', args);
+
+test('the command says what is wrong, and ends with 2 or 1', () => {
+    assert.deepEqual(lens('--version'), { code: 0, text: `${version}\n` });
+    for (const [args, says] of [[['--prot', '1'], 'unknown option --prot'], [['--port'], '--port needs a value'], [['--port', 'x'], '--port needs a port'], [['show', 'nowhere'], 'nowhere is no folder'], [['demoo'], 'demoo is no folder'], [['test', 'demoo'], 'demoo is no folder']] as const) {
+        const r = lens(...args); assert.equal(r.code, 2, r.text); assert.ok(r.text.includes(says), r.text);
+    }
+    for (const [args, says] of [[['test', 'docs'], 'tarol.json'], [['test', '../Tarol-Language/examples/rentals'], 'tarol-lens.json'], [['test', 'demo', 'NoSuchTest'], 'no test NoSuchTest']] as const) {
+        const r = lens(...args); assert.equal(r.code, 1, r.text); assert.ok(r.text.includes(says), r.text); assert.ok(!/\n\s+at /.test(r.text), `a stack trace: ${r.text}`);
+    }
+});
+
+test('a release whose version, notes or build do not fit is stopped', () => {
+    const at = mkdtempSync(join(tmpdir(), 'lens-release-')), release = (...args: string[]) => run(join(at, 'eng/release.mjs'), args);
+    try {
+        for (const f of ['eng/release.mjs', 'package.json', 'package-lock.json', 'npm/package.json', 'npm/README.md', 'probe/Tarol.Lens/README.md', 'Directory.Build.props', 'CHANGELOG.md']) { mkdirSync(join(at, f, '..'), { recursive: true }); cpSync(f, join(at, f)); }
+        mkdirSync(join(at, 'npm/dist')); writeFileSync(join(at, 'npm/dist/tarol-lens.js'), '');
+        assert.equal(release('check', version).code, 0, release('check', version).text);
+        const other = release('check', '9.9.9'); assert.equal(other.code, 1);
+        for (const says of ['npm/package.json: version', 'package-lock.json: version', 'TarolVersion', 'npm/README.md: tells to install', 'CHANGELOG.md has no "## [9.9.9]"']) assert.ok(other.text.includes(says), `${says} is missing in ${other.text}`);
+        assert.equal(release('set-version', '9.9.9').code, 0); assert.equal(release('check', '9.9.9').text.match(/::error::/g)?.length, 1, 'only the changelog is left');
+        rmSync(join(at, 'npm/dist/tarol-lens.js')); assert.match(release('check', '9.9.9').text, /missing \(eng\/build\.sh\)/);
+        assert.equal(release('version', 'v1.2').code, 1);
+    } finally { rmSync(at, { recursive: true, force: true }); }
+});

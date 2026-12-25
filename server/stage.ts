@@ -70,6 +70,8 @@ export class Stage {
     /** A page elsewhere can't use the lens: it can't send JSON without asking first, and a name that only resolves to this machine isn't answered. */
     private mine(q: IncomingMessage, r: ServerResponse, json = false) {
         const ok = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(q.headers.host ?? ''); if (!ok) { r.writeHead(421).end(); return false; }
+        // nor can it take the probe's line or read along: a browser says when another site asks (following a link is fine)
+        if (q.headers['sec-fetch-site'] === 'cross-site' && q.headers['sec-fetch-mode'] !== 'navigate') { r.writeHead(403).end(); return false; }
         if (json && !(q.headers['content-type'] ?? '').startsWith('application/json')) { r.writeHead(415).end(); return false; }
         return true;
     }

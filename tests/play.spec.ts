@@ -31,4 +31,5 @@ test('only the lens names people', async ({ request, lens: l }) => {
     for (const url of [host, 'http://127.0.0.1:4801/api']) for (const key of ['', 'guess', 'A'.repeat(43)]) expect((await request.get(`${url}/invoices`, { headers: as(key) })).status(), `${url} with the key “${key}”`).toBe(401);
     // a page on another name that points to this machine is not answered (DNS rebinding), nor one that can't send JSON
     expect((await request.get(`${lens}/log`, { headers: { host: 'evil.example:4800' } })).status()).toBe(421); expect((await request.post(`${lens}/ask`, { headers: { 'content-type': 'text/plain' }, data: '{"what":"clock","run":true}' })).status()).toBe(415);
+    for (const path of ['control', 'stream', 'log']) expect((await request.get(`${lens}/${path}`, { headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'cors' } })).status(), path).toBe(403);
 });
