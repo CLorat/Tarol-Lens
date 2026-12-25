@@ -16,7 +16,7 @@ lens=$work/npm/node_modules/.bin/tarol-lens
 [ "$("$lens" --version)" = "$version" ] || { echo "the installed command has another version" >&2; exit 1; }
 
 # a host of its own with the NuGet package: its Debug build has the hook, Release doesn't
-mkdir "$work/host"; cp demo/Rentals.Live/Program.cs "$work/host/"
+mkdir "$work/host"; cp demo/Rentals.Live/*.cs "$work/host/"
 sed 's|<ProjectReference|<PackageReference Include="Tarol.Lens" Version="$(TarolVersion)" />\n    <ProjectReference|' demo/Rentals.Live/Rentals.Live.csproj > "$work/host/Rentals.Live.csproj"
 cat > "$work/Directory.Build.props" <<X
 <Project><PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><TarolLanguage>$language</TarolLanguage><TarolVersion>$version</TarolVersion></PropertyGroup></Project>

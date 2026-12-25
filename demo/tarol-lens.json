@@ -8,5 +8,23 @@
     "open": "/?as=ada:rider#/rentals",
     "as": "/?as={user}:{roles}#{screen}"
   },
+  "people": { "ada": ["rider"], "ben": ["rider"], "sam": ["staff"], "mo": ["mechanic"] },
+  "systems": {
+    "payments": {
+      "title": "Payment service",
+      "address": "Payments__Url",
+      "secret": "Webhooks__Senders__payments__Secrets__0",
+      "receives": {
+        "POST /payments": {
+          "title": "Collect a payment",
+          "answers": { "Accepted": { "status": 202, "body": { "payment": "{id}" } }, "Out of order": { "status": 503 }, "Refused": { "status": 422 } }
+        }
+      },
+      "sends": {
+        "Paid": { "webhook": "payments", "type": "payment.succeeded", "version": 1, "data": { "invoice": "{call.invoice}", "amount": "{call.amount}" } },
+        "Declined": { "webhook": "payments", "type": "payment.failed", "version": 1, "data": { "invoice": "{call.invoice}", "reason": "No money left" } }
+      }
+    }
+  },
   "start": { "flow": "cmd:Rentals.StartRental", "life": "agg:Rentals.Rental", "trace": "field:Rentals.Rental.note", "test": "Rentals.TheWorkshopLeadTakesOverAfterTwoDays" }
 }

@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 using Rentals;
+using Rentals.Live;
 using Tarol.Changes;
 using Tarol.Changes.AspNetCore;
 using Tarol.Files;
@@ -25,7 +26,7 @@ builder.Services.AddSingleton<IKeyStore>(p => new InMemoryKeyStore(
 builder.Services.Configure<FileLinkOptions>(o => o.Keys.Add(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
 // In memory, or in PostgreSQL when there is a connection string: ConnectionStrings__Rentals.
 var database = builder.Configuration.GetConnectionString("Rentals");
-var tarol = builder.Services.AddTarol(Rentals.GeneratedModule.Module.With(new SecurityModule(RentalsSecurity.Map)))
+var tarol = builder.Services.AddTarol(Rentals.GeneratedModule.Module.With(new SecurityModule(RentalsSecurity.Map)), Rentals.Live.GeneratedModule.Module)
     .WithReactions(Rentals.GeneratedReactions.Set)
     .UseNpgsqlOrInMemoryStore(database, builder.Environment)
     .AddReactionWorker();
@@ -41,6 +42,7 @@ tarol = (database is null ? tarol.UseInMemoryReadModels() : tarol.UseNpgsqlReadM
 // the lists of the model, projected in this process (one host for writes and reads)
 tarol.AddProjections(p => p.AddModules());
 builder.Services.AddRentalsRules();
+tarol.AddPayments(builder.Configuration);
 // Development only: a sign-in for the browser's end-to-end tests (Tarol-Svelte apps/screens), never in production.
 if (builder.Environment.IsDevelopment())
     builder.Services.AddAuthentication(DevSignIn.Name).AddScheme<AuthenticationSchemeOptions, DevSignIn>(DevSignIn.Name, null);
@@ -66,7 +68,7 @@ sealed class DevSignIn(IOptionsMonitor<AuthenticationSchemeOptions> options, ILo
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string Name = "Dev";
-    static readonly string Tenant = "0193f5a0-0000-7000-8000-000000000001";
+    public const string Tenant = "0193f5a0-0000-7000-8000-000000000001";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
