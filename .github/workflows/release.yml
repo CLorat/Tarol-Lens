@@ -1,0 +1,274 @@
+name: Release
+
+# The model of Tarol-Language's and Tarol-Net's release.yml. A tag v<x.y.z>[-pre] publishes both packages (pushed, or created by tag.yml,
+# which dispatches this workflow on the tag); every other trigger is a dry run that stops before `publish`. What runs in Node goes to npm
+# (@clorat/tarol-lens), what runs in the .NET host to NuGet (Tarol.Lens): both to GitHub Packages, and to the public registries once the
+# owner has set the variables NPM_PUBLIC and NUGET_USER.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/ci.yml
+      - .github/workflows/tag.yml
+      - eng/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false # never cancel a half-done release
+
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  pack:
+    name: pack
+    needs: ci
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the tag-on-main check needs origin/main
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          package-manager-cache: false # a release never reads a cache another run wrote
+          node-version-file: .nvmrc
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: The tag is on main
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"; exit 1
+          fi
+
+      # lockstep: the tag names the version main already carries; nothing is rewritten here
+      - name: Version
+        id: version
+        env:
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+        run: |
+          if [ -n "$TAG" ]; then version=$(node eng/release.mjs version "$TAG"); else version=$(node -p "require('./package.json').version"); fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          [[ "$version" == *-* ]] && echo "prerelease=true" >> "$GITHUB_OUTPUT" || echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          echo "Tarol Lens $version"
+
+      - run: eng/build.sh
+
+      - name: Release check
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DRY_RUN: ${{ startsWith(github.ref, 'refs/tags/v') && ' ' || '--dry-run' }} # ' ': an empty string is falsy here
+        run: node eng/release.mjs check "$VERSION" $DRY_RUN
+
+      - name: Pack and verify the packages
+        run: eng/verify-packages.sh
+
+      # what the release contains, from the packed files; the schema check stops a malformed one before anything leaves
+      - name: SBOM (CycloneDX)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node eng/sbom.mjs artifacts/packages "$VERSION" > "artifacts/tarol-lens-$VERSION.cdx.json"
+          docker run --rm -v "$PWD/artifacts:/sbom:ro" \
+            cyclonedx/cyclonedx-cli@sha256:f025573a1dcc12971d711badf32bff1e030192a051a3a4987204fc6b79f91b6c \
+            validate --input-file "/sbom/tarol-lens-$VERSION.cdx.json" --input-version v1_6 --fail-on-errors
+
+      - name: Release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DRY_RUN: ${{ startsWith(github.ref, 'refs/tags/v') && ' ' || '--dry-run' }}
+        run: |
+          node eng/release.mjs notes "$VERSION" $DRY_RUN > artifacts/release-notes.md
+          cat artifacts/release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            artifacts/packages/*
+            artifacts/tarol-lens-*.cdx.json
+            artifacts/release-notes.md
+          retention-days: 30
+
+  publish:
+    name: publish
+    needs: pack
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release # the owner can require a reviewer here (Settings → Environments)
+    permissions:
+      contents: write # the GitHub release
+      packages: write # GitHub Packages, with GITHUB_TOKEN only
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      # global.json only: the same SDK as every other job
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+          path: sdk
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: sdk/global.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          package-manager-cache: false
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: '@clorat'
+
+      # the bytes `pack` verified; a version already on the feed is skipped, so a re-run is safe
+      - name: Tarol.Lens to GitHub Packages
+        env:
+          NUGET_API_KEY: ${{ secrets.GITHUB_TOKEN }}
+          FEED: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+        run: dotnet nuget push "release/packages/*.nupkg" --source "$FEED" --api-key "$NUGET_API_KEY" --skip-duplicate
+
+      - name: '@clorat/tarol-lens to GitHub Packages'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.pack.outputs.version }}
+          TAG: ${{ needs.pack.outputs.prerelease == 'true' && 'next' || 'latest' }}
+        run: |
+          if npm view "@clorat/tarol-lens@$VERSION" version > /dev/null 2>&1; then echo "@clorat/tarol-lens@$VERSION is published already"; exit 0; fi
+          npm publish release/packages/*.tgz --tag "$TAG"
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.pack.outputs.version }}
+          PRERELEASE: ${{ needs.pack.outputs.prerelease == 'true' && '--prerelease' || '' }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" release/*.cdx.json --repo "$GITHUB_REPOSITORY" --verify-tag
+          --title "Tarol Lens $VERSION"
+          --notes-file release/release-notes.md
+          $PRERELEASE
+
+  # The same bytes on nuget.org and npmjs.org. Jobs of their own, after the release: a public registry can refuse a package or be down
+  # without stopping it, and only these jobs can ask for an identity token. Each is off until its variable is set.
+  publish-nuget-org:
+    name: publish to nuget.org
+    needs: [pack, publish]
+    if: vars.NUGET_USER != '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release # part of the Trusted Publishing policy on nuget.org
+    permissions:
+      contents: read # global.json
+      id-token: write # Trusted Publishing: no API key is stored anywhere
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      # global.json only: the same SDK as every other job
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+          path: sdk
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: sdk/global.json
+
+      # GitHub's identity token for a key that is valid for one hour; login and push are one step, so the key never leaves it
+      - name: Push to nuget.org
+        env:
+          NUGET_USER: ${{ vars.NUGET_USER }}
+        run: |
+          set -euo pipefail
+          token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https%3A%2F%2Fwww.nuget.org" | jq -er .value)
+          echo "::add-mask::$token"
+          key=$(jq -n --arg user "$NUGET_USER" '{username: $user, tokenType: "ApiKey"}' |
+            curl -sS --fail-with-body -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+              --data-binary @- https://www.nuget.org/api/v2/token | jq -er .apiKey) ||
+            { echo "::error::nuget.org gave no key: check NUGET_USER and the Trusted Publishing policy (docs/release.md)"; exit 1; }
+          echo "::add-mask::$key"
+          dotnet nuget push "release/packages/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$key" --skip-duplicate
+
+  publish-npmjs:
+    name: publish to npmjs.org
+    needs: [pack, publish]
+    if: vars.NPM_PUBLIC == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release # part of the trusted publisher on npmjs.com
+    permissions:
+      id-token: write # trusted publishing: no token is stored anywhere; npm also signs the provenance with it
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          package-manager-cache: false
+          node-version: 22
+
+      # trusted publishing needs npm 11.5.1 or newer; Node 22 brings npm 10
+      - name: npm
+        run: npm install --global --ignore-scripts npm@11.21.3
+
+      # the flag wins over publishConfig.registry in the package, which names GitHub Packages
+      - name: Publish to npmjs.org
+        env:
+          VERSION: ${{ needs.pack.outputs.version }}
+          TAG: ${{ needs.pack.outputs.prerelease == 'true' && 'next' || 'latest' }}
+          REGISTRY: https://registry.npmjs.org
+        run: |
+          if npm view "@clorat/tarol-lens@$VERSION" version "--@clorat:registry=$REGISTRY" > /dev/null 2>&1; then echo "@clorat/tarol-lens@$VERSION is published already"; exit 0; fi
+          npm publish release/packages/*.tgz --access public --tag "$TAG" "--@clorat:registry=$REGISTRY"
+
+  # install what was just published, as an application does
+  consumer:
+    name: consumer
+    needs: [pack, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: read
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          package-manager-cache: false
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: '@clorat'
+
+      - name: Install the published package and use it
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.pack.outputs.version }}
+        run: |
+          cd "$(mktemp -d)"
+          npm init -y > /dev/null
+          npm install --save-dev --save-exact --ignore-scripts "@clorat/tarol-lens@$VERSION"
+          test "$(node_modules/.bin/tarol-lens --version)" = "$VERSION"

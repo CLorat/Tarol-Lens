@@ -1,0 +1,61 @@
+name: First npm upload
+
+# One time only (docs/release.md, as Tarol-Svelte's): npm takes a trusted publisher only for a package that exists, so the first version
+# goes up with a token. It copies the released file from GitHub Packages, unchanged, and builds nothing. The owner starts it by hand;
+# afterwards the secret NPM_TOKEN, the token on npmjs.com and this file are deleted.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'A released version without the v, e.g. 0.8.0-beta.8'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: npm-first
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    name: upload
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release # holds the secret NPM_TOKEN
+    permissions:
+      packages: read # GitHub Packages needs a token even for public packages
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          package-manager-cache: false
+          node-version: 22
+
+      - name: npm
+        run: npm install --global --ignore-scripts npm@11.21.3
+
+      # npm checks the file against the hash GitHub Packages has for it
+      - name: Download the released package
+        env:
+          GITHUB_PACKAGES_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::not a version: $VERSION"; exit 1; }
+          mkdir packages && cd packages
+          echo '//npm.pkg.github.com/:_authToken=${GITHUB_PACKAGES_TOKEN}' > .npmrc
+          npm pack "@clorat/tarol-lens@$VERSION" --ignore-scripts "--@clorat:registry=https://npm.pkg.github.com"
+          rm .npmrc
+
+      - name: Upload to npmjs.org
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          REGISTRY: https://registry.npmjs.org
+        run: |
+          [ -n "$NODE_AUTH_TOKEN" ] || { echo "::error::the environment 'release' has no secret NPM_TOKEN"; exit 1; }
+          cd packages
+          echo "${REGISTRY#https:}/:_authToken=\${NODE_AUTH_TOKEN}" > .npmrc
+          TAG=$([[ "$VERSION" == *-* ]] && echo next || echo latest)
+          npm publish ./*.tgz --ignore-scripts --access public --tag "$TAG" "--@clorat:registry=$REGISTRY"
+          rm .npmrc

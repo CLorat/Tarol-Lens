@@ -1,0 +1,53 @@
+name: CI
+
+# Every PR and push: types, the player and the browser tests on the running example, and both packages used as an application does.
+# Reused by release.yml. Tarol-Language is cloned beside the checkout, at the release the lens is built with (eng/build.sh).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          package-manager-cache: false # a release never reads a cache another run wrote
+          node-version-file: .nvmrc
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - run: eng/build.sh
+      - run: npm run typecheck
+      - run: npm test
+      - run: eng/test-postgres.sh
+
+      - name: Browser
+        run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+
+      - run: eng/verify-packages.sh
+
+      - name: Release check (dry run)
+        run: node eng/release.mjs check "$(node -p "require('./package.json').version")" --dry-run
