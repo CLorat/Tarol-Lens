@@ -1,6 +1,7 @@
 // Runs a Tarol model without generating or compiling anything: commands, guards, events, reactions, timers, uniqueness,
 // lists with their rollups, findings and the model's own tests, read from the IR. A prototype: what is written in C#
 // (rules "implemented in code", loads, does) has no body here and stops the step, unless a stand-in is given.
+import { nameFor } from './model';
 import type { AggregateIR, CommandIR, ContextIR, EntityIR, ErrorRef, EventIR, ExprIR, ForEachIR, ListIR, LiteralIR, ModelIR, RollupIR, RoleIR, TestIR, TypeIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 
 export class Time { constructor(readonly ms: number) {} toString() { return new Date(this.ms).toISOString().slice(0, 16).replace('T', ' '); } }
@@ -470,8 +471,7 @@ export class World {
         const fail = (why: string) => ({ ok: false, why });
         const value = (v: { literal?: LiteralIR; binding?: string; items?: { literal?: LiteralIR; binding?: string }[] }): Value => v.items ? v.items.map(x => value(x)) : v.literal ? literal(v.literal) : bound.get(v.binding!) ?? v.binding!;
         try {
-            // `waits` and `runs` are words of the language after 0.8.0-beta.8
-            for (const s of t.steps as (TestIR['steps'][number] | { kind: 'waits' | 'runs'; command: string })[]) switch (s.kind) {
+            for (const s of t.steps) switch (s.kind) {
                 case 'waits': if (!this.pending.some(p => p.command === s.command && p.at <= this.now)) return fail(`${s.command} does not wait`); break;
                 case 'runs': {
                     since = []; drained = true; const due = this.pending.filter(p => p.command === s.command && p.at <= this.now).length; if (!due) return fail(`${s.command} does not wait`); on?.(null, `then runs ${s.command}`);
@@ -483,11 +483,11 @@ export class World {
                     const cmd = this.command(ctx, s.command);
                     const target = s.target ? bound.get(s.target) : latest.get(cmd.aggregate);
                     drained = false;
-                    last = this.exec(ctx, s.command, Object.fromEntries(s.values.map(v => [v.field, value(v)])), { user: s.user ?? 'system', ...(target ? { target } : {}), ...((s as { claims?: string[] }).claims ? { claims: (s as { claims?: string[] }).claims! } : {}) });
+                    last = this.exec(ctx, s.command, Object.fromEntries(s.values.map(v => [v.field, value(v)])), { user: s.user ?? 'system', ...(target ? { target } : {}), ...(s.claims ? { claims: s.claims } : {}) });
                     since = last.facts;
                     on?.(last, s.kind);
                     if (last.error && s.kind === 'given') return fail(`given ${s.command} answered ${last.error.name}`);
-                    if (last.target && !last.error) { latest.set(cmd.aggregate, last.target); if (s.bind) bound.set(s.bind, last.target); }
+                    if (last.target && !last.error) { latest.set(cmd.aggregate, last.target); if (s.bind || cmd.kind === 'create') bound.set(s.bind ?? nameFor(cmd.aggregate, bound), last.target); }
                     break;
                 }
                 case 'ok': if (last?.error) return fail(`answered ${last.error.name}`); break;
@@ -504,6 +504,7 @@ export class World {
                     const found = since.filter(f => f.event === s.event && (!s.entity || f.entity === s.entity || (!f.entity && f.aggregate === s.entity)) && (s.entity || !own || f.aggregate === own));
                     if (found.length !== 1) return fail(`${found.length} ${s.event}, expected one`);
                     for (const v of s.values) if (!same(found[0]!.data[v.field], value(v))) return fail(`${s.event}.${v.field} is ${found[0]!.data[v.field]}, expected ${value(v)}`);
+                    if (s.bind) { bound.set(s.bind, found[0]!.stream); latest.set(found[0]!.aggregate, found[0]!.stream); }
                     break;
                 }
                 case 'state': {

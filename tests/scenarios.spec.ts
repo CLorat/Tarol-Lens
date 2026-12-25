@@ -14,13 +14,15 @@ test('go on from where a test ended, say what should have happened, and play it'
     await f.getByRole('link', { name: 'B-1' }).click(); await f.getByRole('button', { name: 'Actions', exact: true }).click(); await f.getByRole('menuitem', { name: 'Return bike' }).click(); await f.getByRole('dialog').getByRole('button', { name: 'Return bike', exact: true }).click();
     // the beginning is the test's, the end was done by hand
     await expect(page.locator('footer ol')).toContainText('RodeShort'); await expect(page.locator('footer ol li.todo')).toHaveCount(0, { timeout: 15_000 }); await page.getByRole('button', { name: 'Model test' }).click();
-    await expect(box(page)).toHaveValue(/given StartRental \{ bike <- "B-1" \} by rita[^]*then error BikeOut[^]*given ReturnBike on rental by rita at 2026-11-02T11:05\n {2}then emits Returned \{ amountDue <- 3 \}/);
+    await expect(box(page)).toHaveValue(/test Recorded \{\n {2}from BikeOutOnce\n {2}given ReturnBike on rental by rita at 2026-11-02T11:05\n {2}then emits Returned \{ amountDue <- 3 \}/);
     // a mistake while writing is said, and can't be saved
     await page.getByLabel('Name').fill('ReturnedForNine'); const happened = await box(page).inputValue(); expect(happened).toContain('test ReturnedForNine {'); const save = page.getByRole('button', { name: 'Save in the model' });
     await box(page).fill(happened.replace('amountDue <- 3', 'amountDew <- 9')); await expect(told(page)).toContainText('Returned has no field amountDew'); await expect(save).toBeDisabled(); expect(existsSync(file)).toBe(false);
     await box(page).fill(happened.replace('amountDue <- 3', 'amountDue <- 9')); await save.click(); await expect(page.locator('.scenario')).toContainText('model/scenarios/returned-for-nine.tarol'); expect(readFileSync(file, 'utf8')).toMatch(/^context Rentals\n\n[^]*amountDue <- 9/);
     // the product doesn't do it: red, with both
     await page.getByRole('button', { name: 'Play it' }).click(); await expect(outcome(page)).toHaveText('failed', { timeout: 20_000 }); await expect(page.locator('.playing li.no')).toContainText('Returned.amountDue is 3, the test expects 9');
+    // the lines of the test it starts from stand before its own
+    await expect(page.locator('.playing li')).toHaveCount(6); await expect(page.locator('.playing li').first()).toContainText('given StartRental { bike <- "B-1" } by rita');
     // and it is among the model's tests from now on
     await page.getByRole('button', { name: 'Back to the product' }).click(); await page.getByRole('button', { name: 'Play a test of the model' }).click(); await page.getByLabel('Find a test').fill('returned for nine'); await expect(page.locator('.testlist li')).toHaveCount(1); await expect(page.locator('.testlist li')).toContainText('Returned.amountDue is 3'); rmSync(file);
 });

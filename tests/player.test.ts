@@ -10,7 +10,7 @@ import { Graph, type Project } from '../app/src/model.ts';
 import { standIns } from '../app/src/standins.ts';
 import { Play, testsOf, type Result } from '../server/player.ts';
 import { attached, freePort, Running } from '../server/product.ts';
-import { routesOf, words } from '../server/project.ts';
+import { routesOf } from '../server/project.ts';
 import { Stage } from '../server/stage.ts';
 
 const root = process.cwd(), folder = `${root}/../Tarol-Language/examples/rentals/model`, dll = 'dotnet demo/Rentals.Live/bin/Debug/net11.0/Rentals.Live.dll --Logging:LogLevel:Default=Warning', probe = `${root}/npm/dist/probe/Tarol.Lens.dll`;
@@ -24,7 +24,7 @@ const changed = async (more: { path: string; text: string }[], change = (t: stri
 
 test('every test of the example passes or says why it can’t play', async () => {
     const r = await play(model, []); assert.deepEqual(r.filter(x => x.outcome === 'failed'), []);
-    assert.deepEqual(r.filter(x => x.outcome === 'unplayable').map(x => x.test).sort(), ['AccessoryLoansCountTheirRidesOpenInvoices', 'OverdueAfterADay', 'OverdueStoredWithItsTimeAsAt', 'OverdueStoredWithoutAFee']); assert.equal(r.length, words.length ? 42 : 39);
+    assert.deepEqual(r.filter(x => x.outcome === 'unplayable').map(x => x.test).sort(), ['AccessoryLoansCountTheirRidesOpenInvoices', 'OverdueAfterADay', 'OverdueStoredWithItsTimeAsAt', 'OverdueStoredWithoutAFee']); assert.equal(r.length, 43);
 });
 test('a wrong expectation fails, and says what the product did', async () => {
     const wrong = await changed([{ path: 'wrong.tarol', text: readFileSync(`${root}/tests/wrong.tarol`, 'utf8') }]);
@@ -36,11 +36,12 @@ test('a wrong expectation fails, and says what the product did', async () => {
     const r = await play(wrong, Object.keys(says)); assert.equal(r.length, Object.keys(says).length);
     for (const x of r) { assert.equal(x.outcome, 'failed', `${x.test}: ${x.outcome} ${x.why ?? ''}`); assert.match(x.why!, says[x.test]!, x.test); }
 });
-test('a wrong word about who waits or may do something fails too', { skip: words.length ? false : 'the language of this release has no `person`, `waits` and `runs`' }, async () => {
+test('a wrong word about who waits or may do something fails too', async () => {
     const wrong = await changed([{ path: 'wrong.tarol', text: readFileSync(`${root}/tests/wrong-people.tarol`, 'utf8') }]);
     const says: Record<string, RegExp> = {
         NothingWaits: /IssueInvoice does not wait; nothing does|IssueInvoice does not wait; MarkRentalOverdue/, ATimerIsNotDueYet: /MarkRentalOverdue is due at 2026-11-03 10:00, and not before/, NothingToRun: /IssueInvoice does not wait/, RunsTheOther: /no MarkedOverdue; recorded: .*Issued/,
         SomebodyMayNot: /Rental\.NotYourRental/, NoRoleAllowsIt: /Auth\.Forbidden/,
+        ANamedInvoiceIsStillOpen: /the state is Open, the test expects Paid/, TheOtherTestsNames: /SettleInvoice was refused: Auth\.Forbidden/,
     };
     const r = await play(wrong, Object.keys(says)); assert.equal(r.length, Object.keys(says).length);
     for (const x of r) { assert.equal(x.outcome, 'failed', `${x.test}: ${x.outcome} ${x.why ?? ''}`); assert.match(x.why!, says[x.test]!, x.test); }

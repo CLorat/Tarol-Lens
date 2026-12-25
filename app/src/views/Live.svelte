@@ -134,7 +134,7 @@
             {#if now}{#key now.key}<div class="say {now.kind}"><b>{now.title}</b><span>{now.sub}</span>{#if now.ms}<time>{now.ms < 10 ? now.ms.toFixed(1) : Math.round(now.ms)} ms</time>{/if}
                 {#if event && (!playing || shown === all.length)}<span class="fires"><button onclick={() => { ask({ what: 'again', event: event['id'] }); }}>Deliver again</button><button onclick={() => { firing = event; tab = null; }}>As if …</button></span>{/if}
                 {#if mode === 'live' && now.kind === 'call' && outside.some(s => s.calls.some(c => c.waits && c.n === now.m['call']))}<span class="fires"><button onclick={() => { show(`~${now.m['system']}`); }}>Answer it</button></span>{/if}</div>{/key}{/if}
-            {#if tab === 'model'}<Scenario {g} context={contextOf(g, all.slice(0, shown))} made={name => modelTest(g, all.slice(0, shown), roles, name)} live={mode === 'live'} {play} close={() => { tab = null; }} />
+            {#if tab === 'model'}<Scenario {g} context={contextOf(g, all.slice(0, shown))} made={name => modelTest(g, all.slice(0, shown), roles, name, mode === 'live' ? t : undefined)} live={mode === 'live'} {play} close={() => { tab = null; }} />
             {:else if tab}<div class="made"><header><b>As a browser test</b><button onclick={copy}>{copied ? 'Copied' : 'Copy'}</button><button onclick={() => { tab = null; }} aria-label="Close">✕</button></header><pre>{code}</pre></div>{/if}
             {#if firing}{#key firing['id']}<Fire event={firing} title={String(firing['type']).split(/[.+]/).at(-1)!} {ask} close={() => { firing = null; }} />{/key}{/if}
         </div>

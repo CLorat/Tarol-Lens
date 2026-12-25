@@ -19,7 +19,7 @@ test('ada rents, sam takes it back, the payment service collects', async ({ page
     await pay.getByRole('button', { name: 'Send “Declined”' }).first().click(); await l.told('payments', 202); await expect(pay.locator('.sent li.no').first()).toContainText('does not read “payment.failed”');
     const lanes = page.locator('footer ol.lanes'); await expect(lanes.locator('.lane')).toHaveText(['ada', 'sam', 'Payment service', 'Lens', 'Product']); await expect(lanes.locator('.call')).toHaveText(/Collect a payment/); await expect(page.locator('.node.sys')).toContainText('Payment service');
     await expect(page.locator('.agree')).toHaveText('Product and model agree: 5 of 5', { timeout: 15_000 });
-    await page.getByRole('button', { name: 'Model test' }).click(); await expect(page.getByLabel('The test')).toHaveValue(/given ReturnBike on rental by sam[^]*PaymentReceived is written by hand; SettleInvoice records the same\./);
+    await page.getByRole('button', { name: 'Model test' }).click(); await expect(page.getByLabel('The test')).toHaveValue(/given ReturnBike on rental by sam[^]*then emits Issued \{[^\n]*\} -> invoice\n[^]*PaymentReceived is written by hand; SettleInvoice records the same\.\n {2}given SettleInvoice on invoice at/);
 });
 test('somebody without the role is refused, and the log says who it was', async ({ lens: l }) => {
     // somebody without the role is refused by the product, and the log says who it was

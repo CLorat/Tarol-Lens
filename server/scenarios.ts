@@ -29,7 +29,7 @@ export class Scenarios {
         const others = this.others(path), before = await others.read;
         const own = before.diagnostics.find(d => d.severity === 'error'); if (own) return no(`The model has an error of its own: ${own.file}:${own.line}: ${own.message}`);
         const of = before.model.contexts.find(c => c.name === context); if (!of) return no(`The model has no context ${context}.`);
-        // the language up to 0.8.0-beta.8 takes two tests of one name, and their .NET tests don't compile then
+        // the language would name them both; this says it to whoever chooses the name
         if (of.tests.some(t => t.name === test)) return no(`The model has a test ${test} already. Give this one another name.`);
         const after = await loadTexts([...others.texts, { path, text: whole }]), known = new Set(before.diagnostics.map(d => `${d.file}:${d.line}:${d.message}`));
         const wrong = after.diagnostics.filter(d => !known.has(`${d.file}:${d.line}:${d.message}`)).map((d): Wrong => d.file === path ? { line: Math.max(1, d.line - above), message: d.message, severity: d.severity } : { message: `${d.file}:${d.line}: ${d.message}`, severity: d.severity });
