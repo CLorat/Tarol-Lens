@@ -5,6 +5,21 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 
 ## [Unreleased]
 
+### Added
+
+- `tarol-lens live` puts several people on one stage: each has the product's page at an address of their own (`ada.lens.localhost`) and stays signed in
+  there, one at a time or side by side. The timeline has a line for each. `people` in `tarol-lens.json` says who, else the model.
+- Systems outside the product, such as a payment service, played by the lens: `systems` in `tarol-lens.json`. A call of the product waits for the answer
+  you choose; what the system sends goes through the product's own webhook, signed. The lens gives the host the address and a secret made for the run.
+- The picture and the timeline show changes that are written by hand and that the model doesn't name.
+- A test's people have the roles the model declares for them (`person rita: Rider`), and the tests play `then waits` and `then runs`: words of the
+  language after 0.8.0-beta.8. The recorded test uses them when the language has them.
+
+### Changed
+
+- `live` prints its address as `http://lens.localhost:4800`. `http://127.0.0.1:4800` still works, but then a browser may keep a product's cookies back.
+- *Run all that is due* no longer waits for work that waits for somebody outside.
+
 ## [0.8.0]
 
 The first version meant to be installed.

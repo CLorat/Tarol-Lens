@@ -7,7 +7,7 @@ tests on it.
 npm install --save-dev --save-exact @clorat/tarol-lens@0.8.0-beta.8
 npm pkg set scripts.lens=tarol-lens
 npm run lens -- test .      # plays the model's tests on the running product; exit code 1 when one fails
-npm run lens -- live .      # the product and its model side by side: http://127.0.0.1:4800
+npm run lens -- live .      # the product and its model side by side: http://lens.localhost:4800
 npm run lens -- show .      # the model alone: map, flows, lifecycles, access, changes, code
 ```
 
@@ -27,6 +27,8 @@ npm run lens -- show .      # the model alone: map, flows, lifecycles, access, c
 | `page.run`, `page.url` | the product's page, for `live` |
 | `page.open` | what it opens, `/` by default |
 | `page.as` | its address for a person, with `{user}`, `{roles}` and `{screen}`, when its development sign-in can be told so |
+| `people` | who is on the stage in `live`, with the roles as the sign-in names them: `{ "ada": ["rider"], "sam": ["staff"] }`. Without it: the people of the model, or one for each role |
+| `systems` | the systems outside that the lens plays, such as a payment service: [how](https://github.com/CLorat/tarol-lens/blob/main/skills/tarol-lens/SKILL.md) |
 | `env` | more environment variables, in `host` or `page` |
 | `title`, `product` | another name; the folder with `tarol.json`, when it isn't this one |
 

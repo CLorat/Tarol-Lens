@@ -33,6 +33,30 @@ real host**: over HTTP, through sign-in, authorization, validation, the store, r
 * `env` in `host` or `page` adds variables. `page` is only for `live`; `as` only when the page's own development sign-in can take a person
   from the address. The host needs no sign-in for the lens.
 
+* `"people": { "ada": ["rider"], "sam": ["staff"] }`: who is on the stage in `live`, with the roles as the sign-in names them. Without it: the people
+  of the model, or one for each role.
+
+## Systems outside
+
+What the product calls, or what calls its webhooks, can be played by the lens. Name what it says; the product stays as it is:
+
+```json
+"systems": {
+  "payments": {
+    "title": "Payment service",
+    "address": "Payments__Url",
+    "secret": "Webhooks__Senders__payments__Secrets__0",
+    "receives": { "POST /payments": { "title": "Collect a payment", "answers": { "Accepted": { "status": 202, "body": { "payment": "{id}" } }, "Down": { "status": 503 } } } },
+    "sends": { "Paid": { "webhook": "payments", "type": "payment.succeeded", "version": 1, "data": { "invoice": "{call.invoice}" } } }
+  }
+}
+```
+
+* `address` and `secret` are **names** of the host's variables. The lens fills them: its own address, and a secret made for the run.
+* `{call.…}` is a value of the call the message is about, `{id}` a new id. `webhook` is the sender's name in the product's `[Webhook]`.
+* In `live` a call waits until somebody answers it. In `test`, and while a test plays, the first answer is given at once.
+* The host has one worker: while a call waits, no other reaction, effect or timer runs.
+
 ## Commands
 
 ```bash
@@ -41,7 +65,7 @@ npm pkg set scripts.lens=tarol-lens
 npm run lens -- test .                       # every test; exit code 1 when one fails
 npm run lens -- test . ReturnPricesTheRide   # one test, with each step
 npm run lens -- test . --json lens.json      # the results as JSON
-npm run lens -- live .                       # the product beside its model: http://127.0.0.1:4800
+npm run lens -- live .                       # the product beside its model: http://lens.localhost:4800
 ```
 
 A failure says the step, what was asked, and what the product did:
@@ -56,7 +80,7 @@ FAIL ReturnPricesTheRide, 24 ms
 ## What a test does there
 
 * It gets a tenant of its own, where nothing has happened, and stands at the test's time. The product's data stays as it is.
-* A person of the test gets the fewest roles that may run their commands (the model's tests name no roles).
+* A person has the roles the model declares (`person rita: Rider`, after 0.8.0-beta.8). Without that they get the fewest that may run their commands.
 * `then reactions` and `later` run what is due; between steps nothing runs by itself.
 * A command only a reaction runs is played by letting the waiting reaction go. When none waits, the test isn't playable.
 * A list is read after it has caught up.
@@ -68,6 +92,8 @@ FAIL ReturnPricesTheRide, 24 ms
 | `the host did not connect within 3 minutes` | not a Tarol host, not `Development`, or the start command drops `DOTNET_STARTUP_HOOKS` |
 | `Tarol Lens is not attached: …` in the host's output | the reason follows; in production that is meant |
 | `the host doesn't map POST /…` | the host maps only some modules: the test can't be played there |
+| `systems.payments.address is the name of a variable …` | the address or the secret itself stands in the file; write the variable's name |
+| `The product has no webhook “payments”` | the host maps none for that sender: `[Webhook("payments", …)]` and `MapChanges()` or `MapModules()` |
 | `nobody could read … 403` | the model's roles don't allow anybody of the test to read it |
 | a test fails here and passes in .NET | what only the host has: sign-in, a policy, a reaction, a list, JSON. Watch it with `live` |
 

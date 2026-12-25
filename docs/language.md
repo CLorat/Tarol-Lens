@@ -1,6 +1,7 @@
 # Scenarios in the language
 
-The owner's idea (25 Dec 2026): put most of it in the language. This is a **proposal**; nothing in Tarol-Language is changed yet.
+The owner's idea, decided on 25 Dec 2026: put most of it in the language, and **a scenario is a `test`**. The first three words are in Tarol-Language
+(D-81 to D-83 there) and come with the version after 0.8.0-beta.8: `person`, `then waits` and `then runs`. The rest is a **proposal**.
 Labels: **[verified]** seen running, **[by reading]** read in the code, **[open]** not tried.
 
 ## The finding: a `test` is already most of a scenario
@@ -38,23 +39,25 @@ Without a change to the language, 407 of the 445 tests of three products pass on
 
 ## What playing them showed
 
-* **None of the words below is needed to play the tests there are.** They are needed to write down what the lens can do and a test can't.
-* **The roles are missing most.** The player has to work out who may do what, and gives everybody enough. So no test can say "a rider may not do
-  this", and nobody notices when they may. That speaks for `person ada: Rider` first (5 in the table).
+* **None of the words below was needed to play the tests there were.** They are needed to write down what the lens can do and a test can't.
+* **The roles were missing most.** The player had to work out who may do what, and gave everybody enough. So no test could say "a rider may not do
+  this", and nobody noticed when they may. That is why `person ada: Rider` came first.
 * **Fifteen tests need code of the product**, such as a synchronisation that runs an internal command. They stay .NET tests.
 
 ## What the language would gain
 
-Each addition is small, useful without the lens, and can come alone. In the order I would add them:
+Each addition is small, useful without the lens, and can come alone. ✓ = in the language after 0.8.0-beta.8. **[verified]**: the lens plays them on the
+product, and each kind was seen to fail (`tests/wrong-people.tarol`).
 
-| | Today | Proposed | Also good for |
+| | Before | New | Also good for |
 |---|---|---|---|
-| 1 | `then reactions` runs all | `then runs IssueInvoice [on ride]`: one of them | tests of an order: what if the return comes before the timer has run? |
-| 2 | – | `then waits IssueInvoice` | saying that something was set off without running it |
+| 1 ✓ | `then reactions` runs all | `then runs IssueInvoice`: that one alone | tests of an order: what if the return comes before the timer has run? |
+| 2 ✓ | – | `then waits IssueInvoice` | saying that something was set off without running it |
 | 3 | – | `again Returned [on ride]`: delivered a second time | every reaction, proven safe against a second delivery |
 | 4 | each test repeats its beginning | `from ThreeBikes`: starts where another test ended | shorter tests; the database state a scenario starts from |
-| 5 | `by ada`, without a role | `person ada: Rider` in the context | tests that check access, which they don't today; the lens' tabs |
-| 6 | – | `system Payments { may SettleInvoice }`, then `by Payments` | outside systems as somebody with rights of their own; a mock's buttons |
+| 5 ✓ | `by ada`, without a role | `person ada: Rider` in the context | tests that check access; the lens' panes |
+| 6 | what a reaction created has no name | `then emits Issued { … } -> bill` | every test in which somebody goes on with it. Recording with the payment service showed it: Sam can't settle that invoice in a test |
+| 7 | – | `system Payments { may SettleInvoice }`, then `by Payments` | outside systems as somebody with rights of their own; a mock's buttons |
 
 With all of them:
 
@@ -70,7 +73,8 @@ test ReturnedLate {
   then emits MarkedOverdue { fee <- 50 }
   given ReturnBike on ride by ada
   then waits IssueInvoice
-  then runs IssueInvoice -> bill
+  then runs IssueInvoice
+  then emits Issued { amount <- 94 } -> bill
   again Returned on ride
   then emits nothing
   when SettleInvoice on bill by Payments
@@ -92,10 +96,8 @@ moves the clock.
 ## The way there
 
 1. **Run today's tests on the real host.** ✓ 25 Dec 2026.
-2. **Then the words**, one pull request each in Tarol-Language: grammar, checks, the generated .NET test, `docs/language.md`, the skill.
-   `person` first, for the reason above, and because step B of the [plan](plan.md) needs it. Then `then runs` and `again`: the lens produces them
-   already, and the recorder has to leave a comment where they are missing.
-3. `system` when the lens has outside systems on the stage.
-
-The generated .NET test runs on Tarol-Net's `ReactionTest`. It can move the clock without running anything (`Later`), but it only runs everything
-that is due (`Drain`): running one reaction by name and delivering an event again are small additions there. **[by reading]**
+2. **`person`, `then waits`, `then runs`.** ✓ 25 Dec 2026: grammar, checks, the generated .NET test, `docs/language.md`, the skill. Tarol-Net's
+   `ReactionTest` runs one reaction by name for it (N-52 there). The lens reads both languages, with these words and without them.
+3. **`system`, a name for what a reaction created, and `again`** next. The lens produces all three already, and the recorder has to leave a comment
+   where they are missing. The .NET test needs a change by a service in `ReactionTest`, and an event delivered twice. **[by reading]**
+4. `from` with step C of the [plan](plan.md).

@@ -10,7 +10,7 @@ and the workers wait: nothing happens until you let it. And the tests your model
 npm install --save-dev --save-exact @clorat/tarol-lens     # the version of your TarolVersion
 npm pkg set scripts.lens=tarol-lens
 npm run lens -- test .      # plays the model's tests on the running product; exit code 1 when one fails
-npm run lens -- live .      # the product beside its model: http://127.0.0.1:4800
+npm run lens -- live .      # the product beside its model: http://lens.localhost:4800
 npm run lens -- show .      # the model alone
 ```
 
@@ -31,7 +31,7 @@ This is a **beta**. [docs/live.md](docs/live.md) says how it works, what it can'
 Needs the .NET SDK 11 and Node 22. Tarol-Language is used from beside this folder, and cloned there when it is missing.
 
 ```bash
-./run.sh                    # builds everything and starts the rentals example: http://127.0.0.1:4800/#rentals-live
+./run.sh                    # builds everything and starts the rentals example: http://lens.localhost:4800/#rentals-live
                             # ConnectionStrings__Rentals="Host=…" ./run.sh stores in PostgreSQL instead of memory
 npm run typecheck
 npm test                    # the player on the running example, and each expectation proven to fail once

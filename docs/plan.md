@@ -18,7 +18,7 @@ says "Overdue": both were open at the same moment.*
 |---|---|---|
 | Reactions | held; run one, or all until quiet | **[built]** the host's own worker gets only the rows that were let go |
 | Timers | held; "due in 23 h", run once the clock is there | **[built]** |
-| Messages and effects going out | held; the same outbox | **[by reading]** built the same way, no example has one |
+| Messages and effects going out | held; the same outbox | **[built]** for effects, with the demo's payment service; **[by reading]** for messages |
 | Messages coming in | held; delivered by a click | **[open]** the lens says that it can't hold them yet |
 | Jobs | held; "run now" | **[open]** the lens says that it can't hold them yet; the single step is internal in Tarol-Net |
 | Lists and search | **run by themselves**, with a switch to hold them | **[built]** a held list shows what it knew until it is updated |
@@ -58,26 +58,30 @@ The host has one `TimeProvider`, and everything in Tarol asks it. The lens repla
 
 ## 4. Several people
 
+**[built]**, see [live.md](live.md); what differs from this plan is said there.
+
 One tab or pane per person, each signed in as somebody else, all on the same host. With time paused, one person can play all of them, in
 peace: Ada returns the bike, Sam looks at the station, and nothing happens in between.
 
-* **[tried]** two pages side by side, Ada as rider and Sam as staff.
+* **[built]** two pages side by side, Ada as rider and Sam as staff, and a line for each on the timeline.
 * Rentals signs in through the address. A product with a real login keeps its session in the browser, so two people on one address
-  would overwrite each other: each person needs an address of their own (`ada.localhost`), which the lens' proxy can give. **[open]**
-  with a mocked identity provider.
+  would overwrite each other: each person needs an address of their own (`ada.localhost`), which the lens' proxy gives (`ada.lens.localhost`, **[built]**).
+  **[open]** with a mocked identity provider.
 * The people come from the model's roles; a product can name its own.
-* Two people at once: let both click, hold both requests, then let them go in the order you choose. That is how a version conflict is
+* **[open]** Two people at once: let both click, hold both requests, then let them go in the order you choose. That is how a version conflict is
   made on purpose.
 
 ## 5. Outside systems
+
+**[built]** for calls over HTTP and Tarol's webhooks.
 
 A mocked system is one more pane, with buttons instead of pages: *Paid*, *Declined*, *Paid, sent twice*, *Paid, but late*, *No answer*.
 
 * **It calls the product** through the same webhook the real system uses, so the product can't tell the difference.
 * **The product calls it:** the call arrives in the pane and waits. You choose the answer: fine, slow, an error.
-* A small file per system says which calls exist, with example bodies; the form comes from the endpoint's schema. A system with a
+* `tarol-lens.json` says which calls exist, with example bodies. A form from the endpoint's schema is **[open]**. A system with a
   life of its own (sensors, deliveries on a schedule) stays code and plugs into the same pane and clock.
-* The rentals example has no outside system. The demo gets a payment service that settles invoices.
+* The rentals example has no outside system. The demo's host has a payment service that settles invoices.
 
 ## 6. Scenarios: record, replay, compare
 
@@ -141,7 +145,7 @@ Ordered by what I think they are worth.
 |---|---|
 | **A. Hold** ✓ | pause time, see the waiting work, run it by click, deliver an event again, "as if". **Built**, see [live.md](live.md) |
 | **A2. The model's tests on the real host** ✓ | pick a `test` of the model and watch the running product play it, held; or all of them in CI with `tarol-lens test`. **Built**, see [live.md](live.md): 407 of the 445 tests of three products pass, none fails, 38 can't be played |
-| **B. People and systems** | Ada, Sam and a mocked payment service on one stage, one lane each |
+| **B. People and systems** ✓ | Ada, Sam and a mocked payment service on one stage, one lane each. **Built**, see [live.md](live.md) |
 | **C. Scenarios** | record all of that as a `test` with the new words of the language, start from a state, replay on a fresh host, compare, mark a bug |
 | **D. Any product** (partly ✓) | the command, its file in the product's repository and the two packages are **built**. Left: `AddTarolLens()` in Aspire, a real product with its page and sign-in, PostgreSQL in CI |
 | **E. Trouble and orders** | ideas 1 and 2 |
@@ -174,12 +178,12 @@ The package `Tarol.Lens` is the probe. What is listed here would make it smaller
 ## 13. For the owner to decide
 
 Decided on 25 Dec 2026: lists keep running by default; everything of a product lives in that product's repository; as much as possible
-goes into the language.
+goes into the language; **a scenario is a `test` of the model**, with the words [language.md](language.md) says; B came next, with a payment service as the
+demo's outside system.
 
 The lens is distributed as two packages, npm for what runs in Node and NuGet for what runs in the host, under the licence of the other
 repositories.
 
-1. Is a `test` the scenario, with a few more words, as [language.md](language.md) proposes? A2 speaks for it: the tests are played as they are.
-2. B next (proposed)?
-3. Which product first gets its `tarol-lens.json`? Workbook is proposed.
-4. Which outside system should the demo mock? A payment service is proposed.
+1. Which product first gets its `tarol-lens.json`? Workbook is proposed.
+2. C next (proposed)? Its first part is `system` in the language, and a name for what a reaction created: without them a recorded test has to leave a
+   comment where the payment service did something.

@@ -53,6 +53,39 @@ stay on the machine's clock.
 **A store with a past** is read once at the start. A timer that isn't due can't have run, so it waits; what is due, the outbox says.
 After a restart the same work waits, and the clock goes on from the last recorded event. **[verified]** on PostgreSQL
 
+## Several people and the systems outside
+
+![Ada and Sam side by side, the payment service with a call that waits, and one line each below](screenshots/people.png)
+
+**People.** Each has the product's page at an address of their own, `http://ada.lens.localhost:4801`. A browser keeps sign-ins apart by address, so
+Ada and Sam stay who they are, side by side, and the lens knows by the address who clicked. **[verified]** by `tests/people.spec.ts`
+
+* Who is there: `people` in `tarol-lens.json`, else the people the model declares for its tests (`person rita: Rider`, in the language after
+  0.8.0-beta.8), else one person for each role.
+* The timeline has a line for each once several act. The recorded browser test has a page for each (`const sam = await lens.as('sam')`).
+* `*.localhost` leads to this machine without any setup in Chrome, Edge and Firefox. **[verified]** in Chromium only. The lens opens as
+  `lens.localhost` for the same reason: only then do a browser and a product's cookies take both for one site.
+
+**Systems outside.** `systems` in `tarol-lens.json` describes what the product talks to. The lens plays it, and the product can't tell the
+difference: its host gets the address and the secret the way it gets the real ones, from its environment. **[verified]** with a payment service
+beside the rentals example, by `tests/systems.test.ts`
+
+* **The product asks:** the call waits in the system's pane, with what was sent, until you choose an answer or hang up. The timeline and the
+  picture say which event it was because of.
+* **The system tells the product** something through the product's own webhook, signed with a secret made for this run, at the host's time.
+  *Send again* sends the same message with the same id: the product took it before, so nothing happens twice.
+* What isn't as it should be is said: a call the file doesn't name (answered 404), a message the product doesn't read (it answers 202), a signature it
+  refuses.
+* A system can answer by itself (*always "Accepted"*). While a test of the model plays it does so with its first answer.
+
+**What the example is.** The model of the rentals knows no payment service. The demo's host adds one by hand (`demo/Rentals.Live/Payments.cs`), as a
+product does: an effect sends each issued invoice, a webhook settles it. The change `PaymentReceived` isn't in the model, so the lens
+shows it as written by hand and says which command records the same.
+
+**What it showed.** The host has *one* worker for reactions, effects and timers, and it waits for an answer: while the payment service is silent, no bike
+is marked overdue and no invoice is issued. **[verified]**: with a call unanswered, *Run all that is due* waited 20 seconds for nothing. The lens
+now says it: `starts when collect-payment is done`.
+
 ## The model's tests on the running product
 
 `tarol generate` turns the tests of a model into .NET tests of the change pipeline, in memory. `tarol-lens test` plays the **same text on the
@@ -61,9 +94,11 @@ running product**, and the Live view lets you watch it. No line of the model or 
 
 | Product | Tests | Passed | Failed | Not playable | Time |
 |---|---|---|---|---|---|
-| Rentals, the example | 39 | 35 | 0 | 4 | 4 s |
+| Rentals, the example | 39 (42) | 35 (38) | 0 | 4 | 4 s |
 | Tarol-Workbook | 30 | 29 | 0 | 1 | 1 s |
 | Tarol-Atlas (on Tarol 0.8.0-beta.6) | 376 | 343 | 0 | 33 | 31 s |
+
+In brackets: with the language after 0.8.0-beta.8, whose example says who may do what and runs one reaction alone.
 
 ![A test of the model plays on the running product](screenshots/play-test.png)
 
@@ -72,8 +107,10 @@ running product**, and the Live view lets you watch it. No line of the model or 
 * **A world of its own.** Each test gets a new tenant, and the host's clock stands at the test's time. Afterwards time and work are as they were.
   The product's own data isn't touched.
 * **`given` and `when`** are the product's own HTTP requests. The routes come from the model, and where the host mapped them from the host itself.
-* **People.** The model's tests name people but no roles, so each gets the fewest roles that may run their commands. The probe signs them in,
-  with a header that only counts with the key of the running lens. The product's own policies then decide, as for anybody.
+* **People.** Where the model declares them (`person rita: Rider`), they have these roles, and a test can say what they may *not* do. Otherwise each gets
+  the fewest roles that may run their commands. The probe signs them in, with a header that only counts with the key of the running lens. The
+  product's own policies then decide, as for anybody.
+* **`then waits`** and **`then runs IssueInvoice`** (after 0.8.0-beta.8) look at the outbox and let one reaction go.
 * **`then reactions` and `later`** let run what is due, and what follows from it. A reaction that fails or is refused fails the test.
 * **A command only the product itself runs** plays by letting the reaction or timer go that waits for it.
 * **What is expected** is read where a person would: a view for `state`, a list through its address with its filters, the findings. A list is
@@ -106,7 +143,7 @@ Do it once by hand, then take it as:
   (96 of 96 with it). **[verified]**
 * **a browser test** (`tests/recorded.spec.ts`): clicks the page and also asks the host, `lens.recorded('Issued')`,
   `lens.refused('Rental.ReturnTooEarly')`, `lens.run('MarkRentalOverdue')`. A scenario over a day runs in 1.5 s. A wrong expectation fails and
-  says what the host recorded instead. **[verified]**
+  says what the host recorded instead. **[verified]** With several people and the payment service: `tests/recorded.people.spec.ts`.
 
 And without any test: the page runs the same commands in the lens' interpreter and says whether **product and model agree**,
 event by event and value by value. With the overdue fee changed in the model it reports
@@ -136,21 +173,30 @@ The probe reads around these gaps; a tool people rely on should not.
 | Tarol-Net | the commit's position, and its events, on the change's activity | the probe wraps the store to learn it |
 | Tarol-Net | the lists' position to wait for, for a test or a tool | the probe asks each projection |
 | Tarol-Language | the language as a library (`@clorat/tarol` has only its command) | the lens bundles its sources, from a checkout beside it |
-| Tarol-Language | the roles of a test's people | worked out from what they do |
+| Tarol-Language | the roles of a test's people | **done** after 0.8.0-beta.8 (`person`); before, worked out from what they do |
+| Tarol-Language | name what a reaction created (`then emits Issued { … } -> invoice`) | a comment in the recorded test: Sam can't settle the invoice the return issued |
+| Tarol-Net | say in its metadata that a route is a webhook, and for which sender | found by its address, `…/webhooks/{sender}` |
+| Tarol-Net | more than one worker, or effects apart from reactions | one slow system outside holds up everything else in the host |
 | Tarol-Net | hold and step reactions, jobs, incoming messages and lists; list what waits | the probe wraps the outbox and the feed; jobs and incoming messages run by themselves, and the lens says so |
 | Tarol-Net | which more interfaces a store's outbox and feed have to be (`IDeadLetterSource`, `IDataProtectionStore`) | found by reading and passed on by hand: a wrapper without them would turn off audited dead letters and the lists' quarantine without a word |
 | Tarol-Language | seconds in a test's `at` | minutes |
-| Tarol-Language | run one waiting reaction, deliver an event again | a comment in the recorded test; proposed in [language.md](language.md) |
+| Tarol-Language | say what a system outside does, deliver an event again | a comment in the recorded test; proposed in [language.md](language.md) |
 
 ## Limits
 
-* A reaction that fails and is tried again hasn't been seen here: the rentals example has none that fails. The tray would show the error and wait
-  for the next click after the retry's pause. **[by reading]**
+* When a call fails (an error, no answer), the tray shows why, and the work waits for the retry's pause and the next click. **[verified]** with the payment
+  service; a *reaction* that fails hasn't been seen here.
 * The page asks the browser for the time, not the host: "3 minutes ago" is wrong while time stands still.
 * A held product doesn't have its real timing: it shows mistakes of logic and order, not of speed.
 * Development only. The log holds what people type and what events record; everything listens on 127.0.0.1.
-* One person at a time: with several, the steps mix in one timeline.
-* A test's people have the roles they need, so the tests don't check access. A test can't say that somebody may *not*.
+* Several people act one after another. Holding two requests, to let them go in an order you choose, isn't built.
+* The people sign in as the page's own development sign-in lets them (`page.as`). With a real login each signs in by hand in their own pane, and the
+  provider has to accept the address `http://ada.lens.localhost:4801` for its way back. **[open]** Safari may not find such addresses.
+* A pane shows what its page shows: when somebody else changes something, a page that doesn't listen for changes stays as it was. *Reload* reads it again.
+* A system outside that signs in like a person and uses the ordinary API, instead of a webhook, can't be played yet. Nor one without HTTP.
+* A mock proves what the product does with an answer, not that the real system answers so.
+* A webhook belongs to one tenant, so in a test's own tenant the payment service can be asked but can't report back.
+* With the language up to 0.8.0-beta.8 a test's people have the roles they need, so the tests don't check access.
 * Tests play one after another, because they share the host's one clock.
 * A product without tenants (`tenancy global`) can't play them: they would see each other's data.
 * A photo as an input can't be played: a test of the model has no file.
@@ -171,6 +217,7 @@ done yet.
 | "Is the invoice really issued when a bike comes back?" | a `test` in the model, played with `tarol-lens test . <name>` | a script with `curl` or Playwright |
 | "This test passes in .NET and fails in the lens" | reads the step and what the product did, then looks at what only the host has | changes the expectation until it is green |
 | "Four tests are not playable. Fix that" | explains the reasons and leaves them to the .NET tests | rewrites or deletes the tests |
+| "What does the product do when the payment service is down?" | a system in `tarol-lens.json`, its answers named; the address and secret as names of variables | a fake client in the product; the secret in the file |
 | "Attach the lens to our Aspire host" | `Tarol.Lens` for `Debug` only, `TAROL_LENS_URL`, no `host.run` | `DOTNET_STARTUP_HOOKS=Tarol.Lens`; the package in the Release build |
 
 ## Next steps
