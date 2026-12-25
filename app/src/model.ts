@@ -3,7 +3,9 @@ import type { OnStage } from './people.js';
 import { exprText, typeText, routeOf, type AggregateIR, type CommandIR, type ContextIR, type EventIR, type ExprIR, type Labels, type ListIR, type ModelIR, type RoleIR, type TypeIR, type ViewIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 export { exprText, typeText, routeOf };
 export interface Change { of: string; kind: '+' | '-' | '~'; what: string; from?: string; to?: string }
-export interface Project { key: string; title: string; model: ModelIR; files: { path: string; text: string }[]; at: Record<string, [number, number, number]>; uses: [number, number, number, number, string][]; history: { rev: string; date: string; subject: string; changes: Change[] }[]; coverage: { total: number; pass: number; code: number; hits: Record<string, number>; results: Record<string, string> }; csharp: Record<string, string>; routes?: [string, string, string][]; live?: boolean; /** Who can be on the stage. */ people?: OnStage[]; /** The systems outside that the lens plays, and what they send. */ systems?: { name: string; title: string; answers: string[]; sends: { what: string; about: boolean }[] }[]; /** What the language says beyond 0.8.0-beta.8: `person`, `waits`, `runs`. */ words?: string[]; start?: Partial<{ flow: string; life: string; trace: string; test: string }>;
+/** What a test calls an aggregate nobody named: `rental`, then `rental2`, as the language does. */
+export const nameFor = (aggregate: string, taken: { has(name: string): boolean }): string => { const plain = aggregate[0]!.toLowerCase() + aggregate.slice(1); let name = plain; for (let n = 2; taken.has(name); n++) name = `${plain}${n}`; return name; };
+export interface Project { key: string; title: string; model: ModelIR; files: { path: string; text: string }[]; at: Record<string, [number, number, number]>; uses: [number, number, number, number, string][]; history: { rev: string; date: string; subject: string; changes: Change[] }[]; coverage: { total: number; pass: number; code: number; hits: Record<string, number>; results: Record<string, string> }; csharp: Record<string, string>; routes?: [string, string, string][]; live?: boolean; /** Who can be on the stage. */ people?: OnStage[]; /** The systems outside that the lens plays, and what they send. */ systems?: { name: string; title: string; answers: string[]; sends: { what: string; about: boolean }[] }[]; start?: Partial<{ flow: string; life: string; trace: string; test: string }>;
     /** The first and last line of each step of a test. */ steps: Record<string, [number, number][]>;
     /** A running product's page: where it opens, and its address for a person ({user}, {roles}, {screen}), when it has one. */ page?: { open: string; as?: string } }
 export type Kind = 'sys' | 'agg' | 'cmd' | 'react' | 'evt' | 'list' | 'view' | 'role' | 'screen' | 'find' | 'rule' | 'state' | 'op' | 'type' | 'err' | 'test' | 'in' | 'ef' | 'field' | 'col';
@@ -40,6 +42,8 @@ export class Graph {
     reactions = new Map<string, string[]>();
     /** field-level flow: from → to, with what is computed on the way */
     flows: { from: string; to: string; via?: string }[] = [];
+    /** The model was read again and only its tests differ: whoever holds this graph sees them. */
+    renew(p: Project) { Object.assign(this.p, p); }
     constructor(readonly p: Project) {
         for (const c of p.model.contexts) {
             const put = (kind: Kind, name: string, docs: string[] = [], labels: Labels = {}, of?: string) => { const id = `${kind === 'react' ? 'cmd' : kind}:${c.name}.${name}`; this.items.set(id, { id, kind, name: name.split('.').at(-1)!, ctx: c.name, docs, labels, ...(of ? { of } : {}) }); return id; };
@@ -84,7 +88,11 @@ export class Graph {
         const s = c.screens.find(x => of(x, 'view') && of(x, 'list')) ?? c.screens.find(x => of(x, 'view')); return s && (id ? `${s.route}/${id}` : s.route);
     }
     /** The lines of a test's steps, as the model has them. */
-    stepText(test: string): string[] { const at = this.p.at[test], l = at && this.p.files[at[0]]!.text.split('\n'); return (this.p.steps[test] ?? []).map(([a, b]) => l!.slice(a - 1, b).map(x => x.trim()).join(' ')); }
+    stepText(test: string): string[] {
+        const at = this.p.at[test], l = at && this.p.files[at[0]]!.text.split('\n'), [, c, name] = /^test:(\w+)\.(\w+)$/.exec(test) ?? [], from = this.p.model.contexts.find(x => x.name === c)?.tests.find(t => t.name === name)?.from;
+        // a test that starts from another has its steps first
+        return [...from ? this.stepText(`test:${c}.${from.test}`) : [], ...(this.p.steps[test] ?? []).map(([a, b]) => l!.slice(a - 1, b).map(x => x.trim()).join(' '))];
+    }
     screensOf(name: string, c: string): string[] { return this.p.model.contexts.find(x => x.name === c)!.screens.filter(s => s.shows.some(x => x.name === name) || s.actions.includes(name)).map(s => `screen:${c}.${s.name}`); }
 
     /** The list a name means, from a context. */

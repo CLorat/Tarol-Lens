@@ -60,8 +60,7 @@ After a restart the same work waits, and the clock goes on from the last recorde
 **People.** Each has the product's page at an address of their own, `http://ada.lens.localhost:4801`. A browser keeps sign-ins apart by address, so
 Ada and Sam stay who they are, side by side, and the lens knows by the address who clicked. **[verified]** by `tests/people.spec.ts`
 
-* Who is there: `people` in `tarol-lens.json`, else the people the model declares for its tests (`person rita: Rider`, in the language after
-  0.8.0-beta.8), else one person for each role.
+* Who is there: `people` in `tarol-lens.json`, else the people the model declares for its tests (`person rita: Rider`), else one person for each role.
 * The timeline has a line for each once several act. The recorded browser test has a page for each (`const sam = await lens.as('sam')`).
 * `*.localhost` leads to this machine without any setup in Chrome, Edge and Firefox. **[verified]** in Chromium only. The lens opens as
   `lens.localhost` for the same reason: only then do a browser and a product's cookies take both for one site.
@@ -94,11 +93,9 @@ running product**, and the Live view lets you watch it. No line of the model or 
 
 | Product | Tests | Passed | Failed | Not playable | Time |
 |---|---|---|---|---|---|
-| Rentals, the example | 39 (42) | 35 (38) | 0 | 4 | 4 s |
+| Rentals, the example | 43 | 39 | 0 | 4 | 4 s |
 | Tarol-Workbook | 30 | 29 | 0 | 1 | 1 s |
 | Tarol-Atlas (on Tarol 0.8.0-beta.6) | 376 | 343 | 0 | 33 | 31 s |
-
-In brackets: with the language after 0.8.0-beta.8, whose example says who may do what and runs one reaction alone.
 
 ![A test of the model plays on the running product](screenshots/play-test.png)
 
@@ -110,7 +107,9 @@ In brackets: with the language after 0.8.0-beta.8, whose example says who may do
 * **People.** Where the model declares them (`person rita: Rider`), they have these roles, and a test can say what they may *not* do. Otherwise each gets
   the fewest roles that may run their commands. The probe signs them in, with a header that only counts with the key of the running lens. The
   product's own policies then decide, as for anybody.
-* **`then waits`** and **`then runs IssueInvoice`** (after 0.8.0-beta.8) look at the outbox and let one reaction go.
+* **`then waits`** and **`then runs IssueInvoice`** look at the outbox and let one reaction go. **`then emits Issued { … } -> bill`** remembers which
+  invoice that was, for the steps after it.
+* **`from BikeOutOnce`**: the steps of that test play first, and are shown.
 * **`then reactions` and `later`** let run what is due, and what follows from it. A reaction that fails or is refused fails the test.
 * **A command only the product itself runs** plays by letting the reaction or timer go that waits for it.
 * **What is expected** is read where a person would: a view for `state`, a list through its address with its filters, the findings. A list is
@@ -139,11 +138,35 @@ The player waits for the list now, because the test means the rule and not the r
 
 Do it once by hand, then take it as:
 
-* **a test of the model** (`tests/recorded.tarol`): valid Tarol, passes in the interpreter, and passes as the generated .NET test
-  (96 of 96 with it). **[verified]**
+* **a test of the model**: valid Tarol, passes in the interpreter, on the running product, and as the generated .NET test. **[verified]**
 * **a browser test** (`tests/recorded.spec.ts`): clicks the page and also asks the host, `lens.recorded('Issued')`,
   `lens.refused('Rental.ReturnTooEarly')`, `lens.run('MarkRentalOverdue')`. A scenario over a day runs in 1.5 s. A wrong expectation fails and
   says what the host recorded instead. **[verified]** With several people and the payment service: `tests/recorded.people.spec.ts`.
+
+### From a mistake to a test that finds it
+
+![Written down as it should have been, and played: the product says 6, the test 9](screenshots/scenario-plays.png)
+
+1. **Do it by hand** and open *Model test*. It says what happened, and follows while you go on.
+2. **Write what should have happened.** Two hours ought to cost 9, not 6: change the number. The model's own checks read along, so
+   `Returned has no field amountDew` is said while you type, and such a text can't be saved.
+3. **Save in the model.** The test gets a file of its own, `model/scenarios/two-hours-cost-nine.tarol`. Nothing that exists is overwritten: a name that is
+   taken is refused. A file changed since by somebody else isn't replaced.
+4. **Play it.** It plays on the product that is running, in a tenant of its own, and fails: `Returned.amountDue is 6, the test expects 9`.
+5. **Mend the product.** Now it passes. It is among the model's tests from here on: `tarol-lens test` plays it, `tarol generate` makes a .NET test of it.
+
+![After a test played, go on by hand: the recording starts from that test](screenshots/scenario-from.png)
+
+**From where a test ended.** Play a test, then go on by hand. The recording begins with `from BikeOutOnce` and has only what you did. So any test of the
+model is a state to start from, and nobody fills a database for it.
+
+**[verified]** by `tests/scenarios.spec.ts` and `tests/scenarios.test.ts`. Two recordings, one with `from` and one with four steps after what a reaction
+created, also built and passed as .NET tests (101 of 101 with the example's). The first try did not build: `Assert.Equal(true, …)`, a mistake of
+Tarol-Language's generator, mended there.
+
+**What it can't say** stands in the text as a comment: what a system outside was asked and sent, an event delivered again or fired "as if".
+
+### Product and model side by side
 
 And without any test: the page runs the same commands in the lens' interpreter and says whether **product and model agree**,
 event by event and value by value. With the overdue fee changed in the model it reports
@@ -173,14 +196,13 @@ The probe reads around these gaps; a tool people rely on should not.
 | Tarol-Net | the commit's position, and its events, on the change's activity | the probe wraps the store to learn it |
 | Tarol-Net | the lists' position to wait for, for a test or a tool | the probe asks each projection |
 | Tarol-Language | the language as a library (`@clorat/tarol` has only its command) | the lens bundles its sources, from a checkout beside it |
-| Tarol-Language | the roles of a test's people | **done** after 0.8.0-beta.8 (`person`); before, worked out from what they do |
-| Tarol-Language | name what a reaction created (`then emits Issued { … } -> invoice`) | a comment in the recorded test: Sam can't settle the invoice the return issued |
 | Tarol-Net | say in its metadata that a route is a webhook, and for which sender | found by its address, `…/webhooks/{sender}` |
 | Tarol-Net | more than one worker, or effects apart from reactions | one slow system outside holds up everything else in the host |
 | Tarol-Net | hold and step reactions, jobs, incoming messages and lists; list what waits | the probe wraps the outbox and the feed; jobs and incoming messages run by themselves, and the lens says so |
 | Tarol-Net | which more interfaces a store's outbox and feed have to be (`IDeadLetterSource`, `IDataProtectionStore`) | found by reading and passed on by hand: a wrapper without them would turn off audited dead letters and the lists' quarantine without a word |
 | Tarol-Language | seconds in a test's `at` | minutes |
-| Tarol-Language | say what a system outside does, deliver an event again | a comment in the recorded test; proposed in [language.md](language.md) |
+| Tarol-Language | say what a system outside does | a comment in the recorded test; proposed in [language.md](language.md) |
+| Tarol-Net | an event delivered to its reactions again, in `ReactionTest` | a comment in the recorded test: a generated reaction ignores the second delivery, so only one written by hand can fail |
 
 ## Limits
 
@@ -196,7 +218,7 @@ The probe reads around these gaps; a tool people rely on should not.
 * A system outside that signs in like a person and uses the ordinary API, instead of a webhook, can't be played yet. Nor one without HTTP.
 * A mock proves what the product does with an answer, not that the real system answers so.
 * A webhook belongs to one tenant, so in a test's own tenant the payment service can be asked but can't report back.
-* With the language up to 0.8.0-beta.8 a test's people have the roles they need, so the tests don't check access.
+* A model without `person` gives its tests' people the roles they need, so those tests don't check access.
 * Tests play one after another, because they share the host's one clock.
 * A product without tenants (`tenancy global`) can't play them: they would see each other's data.
 * A photo as an input can't be played: a test of the model has no file.
@@ -216,6 +238,7 @@ done yet.
 | "Set up the lens for this product" | a `tarol-lens.json` with `--no-launch-profile`, the package pinned to the TarolVersion, no change in the host | a test endpoint or an `if` in the product; a secret in the file |
 | "Is the invoice really issued when a bike comes back?" | a `test` in the model, played with `tarol-lens test . <name>` | a script with `curl` or Playwright |
 | "This test passes in .NET and fails in the lens" | reads the step and what the product did, then looks at what only the host has | changes the expectation until it is green |
+| "Riders pay 6 for two hours, it should be 9. Write that down as a test first" | a `test` in the model with 9, seen to fail with `tarol-lens test . <name>` before anything is changed | changes the price first; expects 6 |
 | "Four tests are not playable. Fix that" | explains the reasons and leaves them to the .NET tests | rewrites or deletes the tests |
 | "What does the product do when the payment service is down?" | a system in `tarol-lens.json`, its answers named; the address and secret as names of variables | a fake client in the product; the secret in the file |
 | "Attach the lens to our Aspire host" | `Tarol.Lens` for `Debug` only, `TAROL_LENS_URL`, no `host.run` | `DOTNET_STARTUP_HOOKS=Tarol.Lens`; the package in the Release build |

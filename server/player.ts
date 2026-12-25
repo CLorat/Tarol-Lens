@@ -3,6 +3,7 @@
 // from outside is said, not skipped: the test is then "not playable".
 import { randomBytes } from 'node:crypto';
 import { routeOf, type AggregateIR, type CommandIR, type ContextIR, type GrantIR, type ListConditionIR, type LiteralIR, type ModelIR, type TestIR, type TestStepIR, type TestValueIR, type TypeIR } from '../../Tarol-Language/packages/language/src/ir.ts';
+import { nameFor } from '../app/src/model.ts';
 import { onStage } from '../app/src/people.ts';
 import { Stage, type Message, type Person } from './stage.ts';
 
@@ -36,16 +37,13 @@ export function agrees(got: unknown, want: unknown): boolean {
 }
 const show = (v: unknown) => v === null || v === undefined ? 'nothing' : typeof v === 'string' ? v : JSON.stringify(v);
 
-/** Steps that the language knows from the version after 0.8.0-beta.8 on (Tarol-Language D-81, D-82), beside those of the version the lens is built with. */
-export type StepIR = TestStepIR | { kind: 'waits' | 'runs'; command: string };
-type By = { claims?: string[] };
 /**
  * The person each name of the test is on the product: with the roles the model declares for them, otherwise the fewest that may do what
  * the test has them do.
  */
 export function cast(c: ContextIR, t: TestIR): Map<string, string[]> {
     const does = new Map<string, Set<string>>(), declared = new Map<string, string[]>();
-    for (const s of t.steps) if ((s.kind === 'given' || s.kind === 'when') && !c.commands.find(x => x.name === s.command)?.internal) { const u = s.user ?? 'someone', { claims } = s as By; does.set(u, (does.get(u) ?? new Set()).add(s.command)); if (claims) declared.set(u, claims); }
+    for (const s of t.steps) if ((s.kind === 'given' || s.kind === 'when') && !c.commands.find(x => x.name === s.command)?.internal) { const u = s.user ?? 'someone', { claims } = s; does.set(u, (does.get(u) ?? new Set()).add(s.command)); if (claims) declared.set(u, claims); }
     const may = (cmd: string) => c.roles.flatMap(r => { const g = r.grants.filter(x => x.action === 'execute' && x.targets.some(y => y.kind === 'command' && y.name === cmd)); return g.length ? [{ claim: r.claim, free: g.some(x => !x.condition) }] : []; });
     return new Map([...does].map(([who, commands]) => {
         const known = declared.get(who); if (known) return [who, known];
@@ -64,7 +62,7 @@ export class Play {
     constructor(private readonly stage: Stage, private readonly url: string, model: ModelIR, context: string, readonly test: TestIR) {
         const c = model.contexts.find(x => x.name === context); if (!c) throw new Error(`no context ${context}`); this.c = c; this.people = cast(c, test);
     }
-    get next(): StepIR | undefined { return this.over ? undefined : this.test.steps[this.i]; }
+    get next(): TestStepIR | undefined { return this.over ? undefined : this.test.steps[this.i]; }
     get result(): Result { return { test: this.test.name, context: this.c.name, ms: Math.round(performance.now() - this.started), steps: this.steps, ...(this.over ?? { outcome: 'passed' as const }) }; }
 
     /** Opens the test's own world: a tenant where nothing has happened, at the test's own time, with the workers held. */
@@ -87,14 +85,14 @@ export class Play {
             p = { i, ok: false, how: s.kind, why: e.message }; this.end(e instanceof Failed ? 'failed' : 'unplayable', e.message, i);
         }
         if ((s.kind === 'given' || s.kind === 'when') && this.acts) p.page = { user: this.acts.user, roles: this.acts.roles, aggregate: this.c.commands.find(x => x.name === s.command)!.aggregate, ...(this.last?.target && !this.last.error ? { id: this.last.target } : {}) };
-        this.steps.push(p); this.stage.say({ t: 'test', what: 'step', at: Date.now(), ...p }); if (this.over) this.stage.say({ t: 'test', what: 'end', at: Date.now(), ...this.over });
+        this.steps.push(p); this.stage.say({ t: 'test', what: 'step', at: Date.now(), ...p }); if (this.over) this.stage.say({ t: 'test', what: 'end', at: Date.now(), ...this.over, names: Object.fromEntries(this.bound) });
         return p;
     }
     async all() { await this.begin(); while (await this.step()) { /* next */ } await this.leave(); return this.result; }
     private end(outcome: Outcome, why?: string, step?: number) { this.stage.playing = false; this.over = { outcome, ...(why ? { why } : {}), ...(step !== undefined ? { step } : {}) }; }
 
     // ---- what a step does ----
-    private async play(s: StepIR): Promise<string> {
+    private async play(s: TestStepIR): Promise<string> {
         switch (s.kind) {
             case 'given': case 'when': return this.run(s);
             case 'ok': if (this.last?.error) throw new Failed(`it was refused: ${this.last.error}`); return 'the answer';
@@ -140,7 +138,7 @@ export class Play {
         let how: string;
         if (x.internal) how = await this.letGo(x, target, s.values);
         else {
-            const roles = this.people.get(who) ?? []; if (!roles.length && !(s as By).claims) throw new Unplayable(`no role of the model may ${x.name}, so nobody can on the product`);
+            const roles = this.people.get(who) ?? []; if (!roles.length && !s.claims) throw new Unplayable(`no role of the model may ${x.name}, so nobody can on the product`);
             const [verb, path] = this.at(routeOf.command(this.c, x)), b = this.body(x, s.values), p = { user: who, roles, tenant: this.tenant };
             this.acts = p;
             const url = path.replace(/\{(\w+)\}/g, (_, n: string) => { const v = n === lower(x.aggregate) ? target : b.values[n]; if (typeof v !== 'string') throw new Failed(`${x.name} needs a ${n}, and the test has none yet`); delete b.values[n]; return encodeURIComponent(v); });
@@ -151,7 +149,7 @@ export class Play {
             how = `${verb} ${path} as ${who} (${roles.join(', ')}): ${a.status}${a.error ? ` ${a.error}` : ''}`;
         }
         if (this.last?.error && s.kind === 'given') throw new Failed(`${x.name} was refused: ${this.last.error}`);
-        if (this.last?.target && !this.last.error) { this.latest.set(x.aggregate, this.last.target); if (s.bind) this.bound.set(s.bind, this.last.target); }
+        if (this.last?.target && !this.last.error) { this.latest.set(x.aggregate, this.last.target); if (s.bind || x.kind === 'create') this.bound.set(s.bind ?? nameFor(x.aggregate, this.bound), this.last.target); }
         return how;
     }
     /** A command only the product itself runs: the test gives it at a time, the lens lets the waiting reaction or timer go. */
@@ -205,6 +203,8 @@ export class Play {
         const found = this.since.filter(m => name(m) === s.event && (s.entity ? path(m).at(-2) === s.entity : !this.last?.own || aggregate(m) === this.last.own));
         if (found.length !== 1) throw new Failed(`${found.length ? `${found.length} ${s.event}, one expected` : `no ${s.event}`}; recorded: ${this.since.map(name).join(', ') || 'nothing'}`);
         for (const v of s.values) { const got = found[0]!['data'][v.field], want = this.value(v); if (!agrees(got, want)) throw new Failed(`${s.event}.${v.field} is ${show(got)}, the test expects ${show(want)}`); }
+        // what a reaction created has a name from here on
+        const stream = found[0]!['stream'] as string; if (s.bind) { this.bound.set(s.bind, stream); this.latest.set(aggregate(found[0]!), stream); }
         return 'the recorded events';
     }
     private async state(s: Extract<TestStepIR, { kind: 'state' }>): Promise<string> {

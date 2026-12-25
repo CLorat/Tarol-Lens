@@ -144,9 +144,9 @@ Ordered by what I think they are worth.
 | Step | What you can do afterwards |
 |---|---|
 | **A. Hold** ✓ | pause time, see the waiting work, run it by click, deliver an event again, "as if". **Built**, see [live.md](live.md) |
-| **A2. The model's tests on the real host** ✓ | pick a `test` of the model and watch the running product play it, held; or all of them in CI with `tarol-lens test`. **Built**, see [live.md](live.md): 407 of the 445 tests of three products pass, none fails, 38 can't be played |
+| **A2. The model's tests on the real host** ✓ | pick a `test` of the model and watch the running product play it, held; or all of them in CI with `tarol-lens test`. **Built**, see [live.md](live.md): 411 of the 449 tests of three products pass, none fails, 38 can't be played |
 | **B. People and systems** ✓ | Ada, Sam and a mocked payment service on one stage, one lane each. **Built**, see [live.md](live.md) |
-| **C. Scenarios** | record all of that as a `test` with the new words of the language, start from a state, replay on a fresh host, compare, mark a bug |
+| **C. Scenarios** ✓ | record all of that as a `test`, correct it to what should have happened, save it in the model, play it again; go on from where a test ended. **Built**, see [live.md](live.md). Left: what a system outside does, as words of the language |
 | **D. Any product** (partly ✓) | the command, its file in the product's repository and the two packages are **built**. Left: `AddTarolLens()` in Aspire, a real product with its page and sign-in, PostgreSQL in CI |
 | **E. Trouble and orders** | ideas 1 and 2 |
 | **F. Old against new** | idea 3, then the rest by demand |
@@ -185,5 +185,5 @@ The lens is distributed as two packages, npm for what runs in Node and NuGet for
 repositories.
 
 1. Which product first gets its `tarol-lens.json`? Workbook is proposed.
-2. C next (proposed)? Its first part is `system` in the language, and a name for what a reaction created: without them a recorded test has to leave a
-   comment where the payment service did something.
+2. What comes next: D with Workbook, so that a product people use has its own scenarios (proposed), or E, trouble and orders?
+3. `system` in the language, for the lines that are comments today? It needs a decision on what a system may do.

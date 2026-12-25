@@ -1,7 +1,6 @@
 // What a running product says (the browser's agent, the host's probe), read as steps of the model.
-import { spaced, type Graph } from './model';
+import { nameFor, spaced, type Graph } from './model';
 import { World, Time, type StandIns, type Value } from './interp';
-import type { WithPeople } from './people';
 import type { AggregateIR, CommandIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 export interface Msg { n: number; s: number; t: string; at: number | string; [k: string]: any }
 export type StepKind = 'act' | 'ask' | 'command' | 'refused' | 'event' | 'fire' | 'react' | 'list' | 'read' | 'check' | 'call' | 'reply' | 'send' | 'odd';
@@ -10,7 +9,7 @@ export interface Step { key: string; when: number; s: number; kind: StepKind; re
 export const product = '~the product', lens = '~the lens', page = '~the page';
 /** A test of the model that plays on the product, as the player tells it. */
 export interface Played { i: number; ok: boolean; how: string; why?: string; page?: { user: string; roles: string[]; aggregate: string; id?: string } }
-export interface Playing { test: string; context: string; people: Record<string, string[]>; doing: number; steps: Played[]; outcome?: 'passed' | 'failed' | 'unplayable'; why?: string }
+export interface Playing { test: string; context: string; people: Record<string, string[]>; doing: number; steps: Played[]; outcome?: 'passed' | 'failed' | 'unplayable'; why?: string; /** When it was over: what came before is the test's, and what it named. */ over?: number; names?: Record<string, string> }
 export interface Story { id: number; title: string; root?: string; cause?: number }
 /** Work the host's outbox holds, as the probe tells it. */
 export interface Waiting { id: string; reaction: string; type: string; stream: string; who: string; dueAt: string; timer: boolean; attempts: number; error: string | null; retryAt: string | null; asked: boolean; running: boolean; behind: boolean }
@@ -125,7 +124,7 @@ export class Reader {
         if (m['what'] === 'begin') { this.playing = { test: m['test'], context: m['context'], people: m['people'], doing: 0, steps: [] }; this.open.clear(); return; }
         const p = this.playing; if (!p) return;
         if (m['what'] === 'doing') { p.doing = m['i']; const s = this.stepsOf(p)[p.doing]; if (s?.kind === 'given' || s?.kind === 'when') this.open.set('~test', this.story('')); }
-        else if (m['what'] === 'end') { p.outcome = m['outcome']; if (m['why']) p.why = m['why']; }
+        else if (m['what'] === 'end') { p.outcome = m['outcome']; if (m['why']) p.why = m['why']; p.over = m.n; p.names = m['names']; }
         else if (m['what'] === 'step') {
             const d = m as unknown as Played, s = this.stepsOf(p)[d.i]!, story = this.steps.at(-1)?.story ?? this.story('').id; p.steps.push(d); // the picture stays where it is
             if (d.ok && (s.kind === 'given' || s.kind === 'when')) return; // its request, change and events are there already
@@ -207,23 +206,32 @@ export function compare(g: Graph, steps: Step[], standIns: StandIns, people: Rec
 // ---- what was done, as tests ----
 const lit = (v: unknown, enums: Set<string>): string => typeof v === 'string' ? enums.has(v) ? v : JSON.stringify(v) : String(v);
 /** A test of the model: the commands with what they were given, what was recorded, what followed. */
-export function modelTest(g: Graph, steps: Step[], people: Record<string, string[]> = {}, name = 'Recorded'): string {
-    const out: string[] = [], bound = new Map<string, string>(), enums = new Set(g.p.model.contexts.flatMap(c => c.enums.flatMap(e => e.members.map(m => m.name)))); const named = new Set<string>(), says = new Set(g.p.words ?? []); let who = 'someone', before = 0, first = 0, ran = false, alone = '';
+export function modelTest(g: Graph, steps: Step[], people: Record<string, string[]> = {}, name = 'Recorded', after?: Playing): string {
+    const out: string[] = [], bound = new Map<string, string>(), taken = { has: (n: string) => [...bound.values()].includes(n) }, enums = new Set(g.p.model.contexts.flatMap(c => c.enums.flatMap(e => e.members.map(m => m.name)))); const named = new Set<string>(); let who = 'someone', before = 0, first = 0, ran = false, alone = '';
     // Tarol writes times to the minute: what counts is the time that went by, so a started minute counts whole and a few seconds count as none.
     const minute = (at: number) => { first ||= at; const gone = at - first; return new Date(Math.floor(first / 6e4) * 6e4 + (gone < 6e4 ? 0 : Math.ceil(gone / 6e4) * 6e4)).toISOString().slice(0, 16); };
     const of = (s: Step) => steps.filter(e => e.of === s.m.n), fired = new Set(steps.filter(s => s.kind === 'fire' && s.m['how'] === 'as-if').map(s => s.m['id']));
     const emits = (e: Step) => { const ev = g.events.get(e.ref!)!, d = Object.entries(e.m['data'] as Record<string, unknown>).filter(([, v]) => v !== null && !(typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) && !Array.isArray(v) && typeof v !== 'object' && !(typeof v === 'string' && /^[0-9a-f]{8}-/.test(v) && !bound.has(v))); return `  then emits ${ev.entity ? ev.entity + '.' : ''}${e.title}${d.length ? ` { ${d.map(([k, v]) => `${k} <- ${typeof v === 'string' && bound.has(v) ? bound.get(v) : lit(v, enums)}`).join('  ')} }` : ''}`; };
+    const unknown = (a: AggregateIR) => `${/^[AEIOU]/.test(a.name) ? 'an' : 'a'} ${a.name} that no step of this test created`;
     const step = (x: CommandIR, a: AggregateIR, ask: Step | undefined, real: Step[], refusal: Step | undefined, at: number) => {
         const body = (ask?.m['body']?.input ?? ask?.m['body'] ?? {}) as Record<string, unknown>; who = real[0] ? actor(real[0].m['who']) : ask?.m['by'] ?? who;
         const given = Object.entries(body).filter(([k, v]) => v !== null && x.inputs.some(i => i.name === k) && typeof v !== 'object'), stream = real[0]?.m['stream'] ?? /[0-9a-f-]{36}/.exec(ask?.m['path'] ?? '')?.[0];
-        const binds = x.kind === 'create' && real.length ? a.name[0]!.toLowerCase() + a.name.slice(1) + (bound.size || '') : undefined, on = stream && bound.get(stream);
-        if (x.kind === 'change' && stream && !on && !a.perTenant) { out.push(`  // Here ${who} ran ${x.name} on ${/^[AEIOU]/.test(a.name) ? 'an' : 'a'} ${a.name} that no step of this test created${refusal ? `, refused with ${refusal.m['code']}` : ''}: the language can't name it yet.`); return; }
+        const binds = x.kind === 'create' && real.length ? nameFor(a.name, taken) : undefined, on = stream && bound.get(stream);
+        if (x.kind === 'change' && stream && !on && !a.perTenant) { out.push(`  // Here ${who} ran ${x.name} on ${unknown(a)}${refusal ? `, refused with ${refusal.m['code']}` : ''}: the language can't name it yet.`); return; }
         named.add(who); out.push(`  ${refusal ? 'when' : 'given'} ${x.name}${given.length ? ` { ${given.map(([k, v]) => `${k} <- ${typeof v === 'string' && bound.has(v) ? bound.get(v) : lit(v, enums)}`).join('  ')} }` : ''}${on ? ` on ${on}` : ''} by ${/^[a-z]\w*$/i.test(who) ? who : JSON.stringify(who)} at ${minute(at)}${binds ? ` -> ${binds}` : ''}`);
         if (binds && stream) bound.set(stream, binds);
         const code = String(refusal?.m['code'] ?? ''), name = code.split('.').at(-1)!;
         if (refusal) out.push(`  then error ${g.p.model.contexts.some(c => c.errors.some(e => e.name === name)) ? name : JSON.stringify(code)}`); else out.push(...real.filter(e => !/Due$/.test(e.title)).slice(0, 2).map(emits));
     };
-    for (const s of steps) {
+    /** What a reaction recorded. What it created gets a name if somebody goes on with it. */
+    const follow = (s: Step, real: Step[]) => real.flatMap((e, i) => {
+        const stream = e.m['stream'] as string, on = !bound.has(stream) && !g.events.get(e.ref!)?.a.perTenant && steps.slice(steps.indexOf(s) + 1).some(q => (q.kind === 'command' || q.kind === 'react' && !q.ref) && of(q).some(y => y.m['stream'] === stream) || q.kind === 'ask' && JSON.stringify([q.m['path'], q.m['body']]).includes(stream));
+        if (i > 1 && !on) return []; const line = emits(e), name = on ? nameFor(g.events.get(e.ref!)!.a.name, taken) : ''; if (on) bound.set(stream, name); return [line + (on ? ` -> ${name}` : '')];
+    });
+    // a test was played and somebody went on by hand: the new one starts from it
+    const own = after?.outcome === 'passed' ? steps.filter(s => s.m.n > after.over!) : steps, base = own.length && own.length < steps.length && contextOf(g, own) === after!.context ? steps.filter(s => !own.includes(s)) : [];
+    if (base.length) { out.push(`  from ${after!.test}`); for (const [n, id] of Object.entries(after!.names ?? {})) bound.set(id, n); before = Math.max(0, ...base.filter(s => s.kind === 'event').map(s => Date.parse(String(s.m.at)))); }
+    for (const s of base.length ? own : steps) {
         // refused before the change was looked at: whoever asked may not
         if (s.kind === 'ask' && g.commands.has(s.ref ?? '')) { const no = steps.find(q => q.kind === 'refused' && q.m['trace'] === s.m['trace']), { x, a } = g.commands.get(s.ref!)!; if (no && !steps.some(q => q.kind === 'command' && q.m['trace'] === s.m['trace'])) { alone = ''; ran = false; step(x, a, s, [], no, before || +s.m.at); } continue; }
         if (s.kind === 'fire') { out.push(`  // Here ${s.title} ${s.m['how'] === 'again' ? 'was delivered a second time' : `was fired as if it had happened (${JSON.stringify(s.m['data'])})`}: the language can't say that yet.`); continue; }
@@ -231,23 +239,25 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
         if (s.kind === 'send') { out.push(`  // Here ${s.m['title']} sent “${s.title}”${s.m['again'] ? ' once more' : ''}: the language can't say that yet.`); continue; }
         // written by hand: the model has no name for it, but maybe a command that records the same
         if ((s.kind === 'command' || s.kind === 'react') && !s.ref && of(s).length) {
-            const real = of(s), at = Date.parse(String(real[0]!.m.at)), on = bound.get(real[0]!.m['stream']), like = s.like ? g.commands.get(s.like)!.x : undefined; ran = false; alone = ''; before = at;
-            out.push(`  // ${s.title} is written by hand${like ? `; ${like.name} records the same` : `, and the model has nothing that records ${real.map(e => e.title).join(', ')}`}.`);
+            const real = of(s), at = Date.parse(String(real[0]!.m.at)), on = bound.get(real[0]!.m['stream']), { x: like, a } = (s.like ? g.commands.get(s.like) : undefined) ?? {}; ran = false; alone = ''; before = at;
+            out.push(`  // ${s.title} is written by hand${like ? `; ${like.name} records the same${on || like.kind === 'create' ? '' : `, on ${unknown(a!)}`}` : `, and the model has nothing that records ${real.map(e => e.title).join(', ')}`}.`);
             if (like && on) out.push(`  given ${like.name} on ${on} at ${minute(at)}`, ...real.slice(0, 2).map(emits)); continue;
         }
         if (s.kind !== 'command' && s.kind !== 'react' || !g.commands.has(s.ref ?? '') || s.m.t === 'fired' || fired.has(of(s)[0]?.m['causation'])) continue;
         const { x, a } = g.commands.get(s.ref!)!, real = of(s), at = real[0] ? Date.parse(String(real[0].m.at)) : Date.parse(s.m['now'] ?? '') || before, skipped = before && at - before > 30 * 6e4;
-        // one "then reactions" runs everything that is due, however many clicks it took; a click on one alone can be said since "then runs"
-        if (s.kind === 'react' && s.alone && !skipped && says.has('runs')) { if (alone !== x.name) out.push(`  then runs ${x.name}`); alone = x.name; ran = false; out.push(...real.slice(0, 2).map(emits)); before = at; continue; }
+        // one "then reactions" runs everything that is due, however many clicks it took; a click on one alone is "then runs"
+        if (s.kind === 'react' && s.alone && !skipped) { if (alone !== x.name) out.push(`  then runs ${x.name}`); alone = x.name; ran = false; out.push(...follow(s, real)); before = at; continue; }
         alone = '';
-        if (s.kind === 'react') { if (skipped) { const h = Math.round((at - before) / 36e5); out.push(`  later ${h % 24 ? `${h} h` : `${h / 24} d`}`); } else if (!ran) out.push('  then reactions'); ran = true; out.push(...real.slice(0, 2).map(emits)); before = at; continue; }
+        if (s.kind === 'react') { if (skipped) { const h = Math.round((at - before) / 36e5); out.push(`  later ${h % 24 ? `${h} h` : `${h / 24} d`}`); } else if (!ran) out.push('  then reactions'); ran = true; out.push(...follow(s, real)); before = at; continue; }
         ran = false; step(x, a, steps.findLast(q => q.kind === 'ask' && q.ref === s.ref && q.when <= s.when + 5), real, steps.find(q => q.kind === 'refused' && q.story === s.story), at); before = at;
     }
     // where the model names the people of its tests, everybody has to be one of them
-    const roles = g.p.model.contexts.flatMap(c => c.roles), theirs = new Set((g.p.model.contexts as WithPeople[]).flatMap(c => (c.people ?? []).map(p => p.name)));
-    const persons = says.has('person') && theirs.size ? [...named].filter(n => !theirs.has(n) && n !== 'system').map(n => { const r = [...new Set((people[n] ?? []).map(k => roles.find(x => x.claim === k)?.name).filter(x => x !== undefined))]; return r.length ? `person ${n}: ${r.join(', ')}` : `// The lens doesn't know the roles of ${n}: declare who it is, person ${n}: …`; }) : [];
+    const roles = g.p.model.contexts.flatMap(c => c.roles), theirs = new Set(g.p.model.contexts.flatMap(c => c.people.map(p => p.name)));
+    const persons = theirs.size ? [...named].filter(n => !theirs.has(n) && n !== 'system').map(n => { const r = [...new Set((people[n] ?? []).map(k => roles.find(x => x.claim === k)?.name).filter(x => x !== undefined))]; return r.length ? `person ${n}: ${r.join(', ')}` : `// The lens doesn't know the roles of ${n}: declare who it is, person ${n}: …`; }) : [];
     return `${persons.map(p => `${p}\n`).join('')}${persons.length ? '\n' : ''}/// Recorded from the running product.\ntest ${name} {\n${out.join('\n')}\n}\n`;
 }
+/** The context a recorded test belongs to: that of the first command it runs. */
+export const contextOf = (g: Graph, steps: Step[]) => steps.map(s => g.commands.get(s.ref ?? '')?.c.name).find(c => c !== undefined) ?? g.p.model.contexts[0]!.name;
 /** The same as a browser test: what everybody did, and what the host has to have recorded by then. */
 export function browserTest(steps: Step[], name = 'recorded'): string {
     const q = (s: unknown) => JSON.stringify(s), out: string[] = [], acts: string[] = [], alone = !steps.some(s => s.kind === 'act' && s.m['by']);

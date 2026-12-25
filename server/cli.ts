@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import type { ModelIR } from '../../Tarol-Language/packages/language/src/ir.ts';
 import { Play, testsOf, type Result } from './player.ts';
 import { attached, freePort, productIn, ProductProblem, Running, type Product } from './product.ts';
-import { projectData } from './project.ts';
+import { projectData, type History } from './project.ts';
+import { built, Scenarios } from './scenarios.ts';
 import { domain, onStage, peopleOf } from '../app/src/people.ts';
 import { Stage } from './stage.ts';
 import { Systems } from './systems.ts';
@@ -58,9 +59,9 @@ async function connect(product: Product, stage: Stage, systems: Systems, url: st
 }
 
 const people = (product: Product, model: ModelIR) => onStage(product.config.people ? Object.entries(product.config.people) : peopleOf(model));
-const files = async (product: Product, more: object) => {
-    const { model, data } = await projectData({ key: product.key, title: product.title, folder: product.model, ...(product.config.start ? { start: product.config.start } : {}) });
-    return { model, file: [`/data/${product.key}.json`, JSON.stringify({ ...data, people: people(product, model), ...more })] as const };
+const files = async (product: Product, more: object, before?: History) => {
+    const { model, data } = await projectData({ key: product.key, title: product.title, folder: product.model, ...(product.config.start ? { start: product.config.start } : {}), ...(before ? { before } : {}) });
+    return { model, history: data.history, file: [`/data/${product.key}.json`, JSON.stringify({ ...data, people: people(product, model), ...more })] as const };
 };
 const listed = (l: Product[]) => ['/data/products.json', JSON.stringify(l.map(p => [p.key, p.title]))] as const;
 
@@ -71,7 +72,7 @@ async function show(products: Product[], port: number): Promise<number> {
 
 async function live(product: Product, port: number): Promise<number> {
     const { host, page } = product.config; if (!host) throw new ProductProblem(`${product.folder} has no tarol-lens.json with a "host", so the lens can't start the product. "tarol-lens show" opens the model alone.`);
-    const { model, file } = await files(product, { live: true, ...(page ? { page: { open: page.open ?? '/', ...(page.as ? { as: page.as } : {}) } } : {}), systems: Object.entries(product.config.systems ?? {}).map(([name, s]) => ({ name, title: s.title ?? name, answers: [...new Set(Object.values(s.receives ?? {}).flatMap(r => Object.keys(r.answers)))], sends: Object.entries(s.sends ?? {}).map(([what, x]) => ({ what, about: JSON.stringify(x.data ?? {}).includes('{call.') })) })) });
+    const more = { live: true, ...(page ? { page: { open: page.open ?? '/', ...(page.as ? { as: page.as } : {}) } } : {}), systems: Object.entries(product.config.systems ?? {}).map(([name, s]) => ({ name, title: s.title ?? name, answers: [...new Set(Object.values(s.receives ?? {}).flatMap(r => Object.keys(r.answers)))], sends: Object.entries(s.sends ?? {}).map(([what, x]) => ({ what, about: JSON.stringify(x.data ?? {}).includes('{call.') })) })) }, first = await files(product, more), { history } = first, data = new Map<string, string>([listed([product]), first.file]); let { model } = first;
     const url = host.url.replace(/\/$/, ''), refused = (why: string) => ({ ok: false, why }); let play: Play | undefined, all = false;
     const busy = () => refused(`${product.title} still waits for ${outside.missing} to answer, and its worker does nothing else until then. Answer that call first.`);
     const leave = async () => { if (!play) return; outside.drop(); await play.leave(); play = undefined; };
@@ -92,6 +93,16 @@ async function live(product: Product, port: number): Promise<number> {
             return { ok: true };
         },
     };
+    /** A recorded test, corrected by hand if need be, goes into the product's model and can be played at once. */
+    const written = new Scenarios(product.model), scenarios: Record<string, (body: { context: string; text: string; was?: string }) => Promise<object>> = {
+        '/scenario/check': async b => written.check(String(b.context), String(b.text)),
+        '/scenario/save': async b => {
+            const saved = await written.save(String(b.context), String(b.text), b.was === undefined ? undefined : String(b.was)); if (!saved.ok) return saved;
+            // the product runs as it was built: of a model that changed since, only the file is written
+            const now = await files(product, more, history); if (built(now.model) !== built(model)) return { ...saved, stale: true };
+            ({ model } = now); data.set(...now.file); return saved;
+        },
+    };
     /** What the panes of the outside systems ask for. */
     const systems: Record<string, (body: any) => Promise<object>> = {
         '/system/answer': async b => outside.answer(Number(b.call), typeof b.answer === 'string' ? b.answer : undefined),
@@ -99,7 +110,7 @@ async function live(product: Product, port: number): Promise<number> {
         '/system/send': async b => outside.send(String(b.system), String(b.what), b.call === undefined ? undefined : Number(b.call)),
         '/system/again': async b => outside.again(Number(b.message)),
     };
-    const stage: Stage = new Stage({ port, pages: parts.pages, agent: parts.agent, data: new Map([listed([product]), file]), ...(page ? { page: new URL(page.url) } : {}), greet: () => outside.any ? [{ t: 'systems', systems: outside.state }] : [], routes: (path, body) => all && (plays[path] || systems[path]) ? Promise.resolve(refused('The tests play.')) : (plays[path] ?? systems[path])?.(body) });
+    const stage: Stage = new Stage({ port, pages: parts.pages, agent: parts.agent, data, ...(page ? { page: new URL(page.url) } : {}), greet: () => outside.any ? [{ t: 'systems', systems: outside.state }] : [], routes: (path, body) => { const does = ([plays, systems, scenarios] as Record<string, ((body: any) => Promise<object>) | undefined>[]).map(x => x[path]).find(x => x !== undefined); return all && does ? Promise.resolve(refused('The tests play.')) : does?.(body); } });
     const outside = new Systems(stage, product.config.systems ?? {}, url); await stage.listen(); if (outside.any) await outside.listen(port && port + 2); stage.seat(people(product, model));
     if (page?.run) start('page', page.run, product.folder, { ...page.env }).catch((e: Error) => { console.error(e.message); });
     console.log(`${product.title} is starting …`); await connect(product, stage, outside, url);
