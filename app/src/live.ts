@@ -212,11 +212,12 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
     const minute = (at: number) => { first ||= at; const gone = at - first; return new Date(Math.floor(first / 6e4) * 6e4 + (gone < 6e4 ? 0 : Math.ceil(gone / 6e4) * 6e4)).toISOString().slice(0, 16); };
     const of = (s: Step) => steps.filter(e => e.of === s.m.n), fired = new Set(steps.filter(s => s.kind === 'fire' && s.m['how'] === 'as-if').map(s => s.m['id']));
     const emits = (e: Step) => { const ev = g.events.get(e.ref!)!, d = Object.entries(e.m['data'] as Record<string, unknown>).filter(([, v]) => v !== null && !(typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) && !Array.isArray(v) && typeof v !== 'object' && !(typeof v === 'string' && /^[0-9a-f]{8}-/.test(v) && !bound.has(v))); return `  then emits ${ev.entity ? ev.entity + '.' : ''}${e.title}${d.length ? ` { ${d.map(([k, v]) => `${k} <- ${typeof v === 'string' && bound.has(v) ? bound.get(v) : lit(v, enums)}`).join('  ')} }` : ''}`; };
+    const unknown = (a: AggregateIR) => `${/^[AEIOU]/.test(a.name) ? 'an' : 'a'} ${a.name} that no step of this test created`;
     const step = (x: CommandIR, a: AggregateIR, ask: Step | undefined, real: Step[], refusal: Step | undefined, at: number) => {
         const body = (ask?.m['body']?.input ?? ask?.m['body'] ?? {}) as Record<string, unknown>; who = real[0] ? actor(real[0].m['who']) : ask?.m['by'] ?? who;
         const given = Object.entries(body).filter(([k, v]) => v !== null && x.inputs.some(i => i.name === k) && typeof v !== 'object'), stream = real[0]?.m['stream'] ?? /[0-9a-f-]{36}/.exec(ask?.m['path'] ?? '')?.[0];
         const binds = x.kind === 'create' && real.length ? nameFor(a.name, taken) : undefined, on = stream && bound.get(stream);
-        if (x.kind === 'change' && stream && !on && !a.perTenant) { out.push(`  // Here ${who} ran ${x.name} on ${/^[AEIOU]/.test(a.name) ? 'an' : 'a'} ${a.name} that no step of this test created${refusal ? `, refused with ${refusal.m['code']}` : ''}: the language can't name it yet.`); return; }
+        if (x.kind === 'change' && stream && !on && !a.perTenant) { out.push(`  // Here ${who} ran ${x.name} on ${unknown(a)}${refusal ? `, refused with ${refusal.m['code']}` : ''}: the language can't name it yet.`); return; }
         named.add(who); out.push(`  ${refusal ? 'when' : 'given'} ${x.name}${given.length ? ` { ${given.map(([k, v]) => `${k} <- ${typeof v === 'string' && bound.has(v) ? bound.get(v) : lit(v, enums)}`).join('  ')} }` : ''}${on ? ` on ${on}` : ''} by ${/^[a-z]\w*$/i.test(who) ? who : JSON.stringify(who)} at ${minute(at)}${binds ? ` -> ${binds}` : ''}`);
         if (binds && stream) bound.set(stream, binds);
         const code = String(refusal?.m['code'] ?? ''), name = code.split('.').at(-1)!;
@@ -238,8 +239,8 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
         if (s.kind === 'send') { out.push(`  // Here ${s.m['title']} sent “${s.title}”${s.m['again'] ? ' once more' : ''}: the language can't say that yet.`); continue; }
         // written by hand: the model has no name for it, but maybe a command that records the same
         if ((s.kind === 'command' || s.kind === 'react') && !s.ref && of(s).length) {
-            const real = of(s), at = Date.parse(String(real[0]!.m.at)), on = bound.get(real[0]!.m['stream']), like = s.like ? g.commands.get(s.like)!.x : undefined; ran = false; alone = ''; before = at;
-            out.push(`  // ${s.title} is written by hand${like ? `; ${like.name} records the same` : `, and the model has nothing that records ${real.map(e => e.title).join(', ')}`}.`);
+            const real = of(s), at = Date.parse(String(real[0]!.m.at)), on = bound.get(real[0]!.m['stream']), { x: like, a } = (s.like ? g.commands.get(s.like) : undefined) ?? {}; ran = false; alone = ''; before = at;
+            out.push(`  // ${s.title} is written by hand${like ? `; ${like.name} records the same${on || like.kind === 'create' ? '' : `, on ${unknown(a!)}`}` : `, and the model has nothing that records ${real.map(e => e.title).join(', ')}`}.`);
             if (like && on) out.push(`  given ${like.name} on ${on} at ${minute(at)}`, ...real.slice(0, 2).map(emits)); continue;
         }
         if (s.kind !== 'command' && s.kind !== 'react' || !g.commands.has(s.ref ?? '') || s.m.t === 'fired' || fired.has(of(s)[0]?.m['causation'])) continue;
