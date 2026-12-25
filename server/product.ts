@@ -3,14 +3,16 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, join, resolve } from 'node:path';
+import { wrongIn, type SystemConfig } from './systems.ts';
 
 /** One part of the product: a command to start it (in the product's folder), or nothing when somebody else starts it. */
 export interface Part { run?: string; url: string; env?: Record<string, string> }
 /**
  * tarol-lens.json. `product`: the folder with tarol.json when it is another one. `page.as`: the page's
- * address for a person, with {user}, {roles} and {screen}, when its own sign-in can be told so.
+ * address for a person, with {user}, {roles} and {screen}, when its own sign-in can be told so. `people`: who is on the stage, each
+ * with their roles; without it the people of the model, or one for each role. `systems`: what the lens plays outside the product.
  */
-export interface LensConfig { product?: string; title?: string; host?: Part; page?: Part & { open?: string; as?: string }; start?: unknown }
+export interface LensConfig { product?: string; title?: string; host?: Part; page?: Part & { open?: string; as?: string }; people?: Record<string, string[]>; systems?: Record<string, SystemConfig>; start?: unknown }
 export interface Product { key: string; title: string; folder: string; model: string; config: LensConfig }
 export class ProductProblem extends Error {}
 const here = /^(127\.0\.0\.1|localhost|\[::1\]|[a-z0-9-]+\.localhost)$/;
@@ -19,14 +21,17 @@ const json = (path: string) => { try { return JSON.parse(readFileSync(path, 'utf
 export function productIn(at: string): Product {
     const folder = resolve(at), own = join(folder, 'tarol-lens.json'), config: LensConfig = existsSync(own) ? json(own) : {}, model = resolve(folder, config.product ?? '.'), file = join(model, 'tarol.json');
     if (!existsSync(file)) throw new ProductProblem(`${folder} is no Tarol product: there is no ${config.product ? join(config.product, 'tarol.json') : 'tarol.json'}.`);
-    const unknown = Object.keys(config).filter(k => !['$schema', 'product', 'title', 'host', 'page', 'start'].includes(k)); if (unknown.length) throw new ProductProblem(`${own}: unknown: ${unknown.join(', ')}`);
+    const unknown = Object.keys(config).filter(k => !['$schema', 'product', 'title', 'host', 'page', 'people', 'systems', 'start'].includes(k)); if (unknown.length) throw new ProductProblem(`${own}: unknown: ${unknown.join(', ')}`);
     for (const part of ['host', 'page'] as const) if (config[part]) {
         if (!URL.canParse(config[part].url)) throw new ProductProblem(`${own}: ${part}.url has to be an address like http://127.0.0.1:5000`);
         // the lens signs people in there with its key: that stays on this machine
         if (!here.test(new URL(config[part].url).hostname)) throw new ProductProblem(`${own}: ${part}.url has to be on this machine (127.0.0.1 or localhost), not ${new URL(config[part].url).hostname}`);
     }
-    const title = config.title ?? basename(model);
-    return { key: title.toLowerCase().replace(/[^a-z0-9]/g, '') || 'product', title, folder, model: join(model, (json(file) as { model?: string }).model ?? 'model'), config };
+    for (const [name, roles] of Object.entries(config.people ?? {})) if (!name || !Array.isArray(roles) || roles.some(r => typeof r !== 'string')) throw new ProductProblem(`${own}: people.${name} is a list of roles, as the sign-in names them: ["staff"]`);
+    for (const [name, s] of Object.entries(config.systems ?? {})) { const wrong = wrongIn(name, s); if (wrong) throw new ProductProblem(`${own}: ${wrong}`); }
+    const title = config.title ?? basename(model), sources = join(model, (json(file) as { model?: string }).model ?? 'model');
+    if (!existsSync(sources)) throw new ProductProblem(`${file} says the model is in ${sources}, and there is no such folder.`);
+    return { key: title.toLowerCase().replace(/[^a-z0-9]/g, '') || 'product', title, folder, model: sources, config };
 }
 export const freePort = () => new Promise<number>((ok, no) => { const s = createServer(); s.on('error', no).listen(0, '127.0.0.1', () => { const { port } = s.address() as { port: number }; s.close(() => { ok(port); }); }); });
 

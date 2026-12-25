@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EmptyFileSystem, URI, AstUtils, type AstNode, type LangiumDocument } from '../../Tarol-Language/node_modules/langium/lib/index.js';
 import { createTarolServices } from '../../Tarol-Language/packages/language/src/module.ts';
+import * as language from '../../Tarol-Language/packages/language/src/index.ts';
 import { loadFolder, loadTexts, exprText, routeOf, typeText, type ModelIR } from '../../Tarol-Language/packages/language/src/index.ts';
 import { generate } from '../../Tarol-Language/packages/cli/src/generate.ts';
 import { World, type Run } from '../app/src/interp.ts';
@@ -146,6 +147,9 @@ function csharp(model: ModelIR) {
     return files;
 }
 
+/** What the language can say since the version after 0.8.0-beta.8: a recorded test uses it only then. */
+export const words = 'runsReactions' in language ? ['person', 'waits', 'runs'] : [];
+
 /** Which request is which command, view or list. */
 export const routesOf = (model: ModelIR): [string, string, string][] => model.contexts.flatMap(c => [
     ...c.commands.filter(x => !x.internal).map(x => [routeOf.command(c, x), x.name]), ...c.views.map(x => [routeOf.view(c, x), x.name]), ...c.lists.map(x => [routeOf.list(c, x), x.name]),
@@ -158,5 +162,5 @@ export async function projectData(o: { key: string, title: string, folder: strin
     const texts = files.map(path => ({ path, text: readFileSync(join(o.folder, path), 'utf8') }));
     let changes: Awaited<ReturnType<typeof history>> = [];
     try { changes = await history(git(o.folder, 'rev-parse', '--show-toplevel').trim(), git(o.folder, 'rev-parse', '--show-prefix').trim().replace(/\/$/, '')); } catch { /* no git here, or a shallow copy */ }
-    return { model, data: { key: o.key, title: o.title, model, files: texts, ...(await positions(texts)), history: changes, coverage: coverage(model), csharp: csharp(model), routes: routesOf(model), ...(o.start ? { start: o.start } : {}) } };
+    return { model, data: { key: o.key, title: o.title, model, files: texts, ...(await positions(texts)), history: changes, coverage: coverage(model), csharp: csharp(model), routes: routesOf(model), words, ...(o.start ? { start: o.start } : {}) } };
 }

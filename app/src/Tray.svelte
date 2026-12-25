@@ -1,18 +1,19 @@
 <!-- What waits in the host's outbox: reactions and timers, each with the event that caused it, let go one by one. -->
 <script lang="ts">
-    import { gap, nameOf, type Stage, type Waiting } from './live';
+    import { actor, gap, nameOf, workName, type Stage, type Waiting } from './live';
     let { stage, ask, readonly }: { stage: Stage; ask: (m: Record<string, unknown>) => void; readonly: boolean } = $props();
     const now = $derived(stage.clock.now ? Date.parse(stage.clock.now) : Date.now() + stage.clock.ahead * 1000);
     const due = (w: Waiting) => Date.parse(w.dueAt) <= now, ready = $derived(stage.waiting.filter(w => due(w) && !w.behind));
-    const state = (w: Waiting) => w.running ? 'runs now' : w.asked ? w.retryAt ? 'runs again as soon as its pause is over' : 'starts' : !due(w) ? `timer, due in ${gap(Date.parse(w.dueAt) - now)}` : w.behind ? 'waits for an earlier event of the same stream' : w.timer ? 'timer, due' : 'due';
+    /** The host has one worker for all of it. */ const busy = $derived(stage.waiting.find(w => w.running));
+    const state = (w: Waiting) => w.running ? 'runs now' : w.asked && busy ? `starts when ${workName(busy.reaction)} is done` : w.asked ? w.retryAt ? 'runs again as soon as its pause is over' : 'starts' : !due(w) ? `timer, due in ${gap(Date.parse(w.dueAt) - now)}` : w.behind ? 'waits for an earlier event of the same stream' : w.timer ? 'timer, due' : 'due';
 </script>
 <aside class="tray" aria-label="Waiting work">
     <header><b>Waiting</b><span>{stage.waiting.length}</span>{#if ready.length && !readonly}<button onclick={() => { ask({ what: 'run-all' }); }}>Run all that is due</button>{/if}</header>
     {#if stage.work === 'runs'}<p>Workers run by themselves: only what isn’t due yet waits here.</p>{:else if !stage.waiting.length}<p>Nothing waits. When something happens, what follows from it waits here for your click.</p>{/if}
     <ul>{#each stage.waiting as w (w.id + w.reaction)}<li class:due={due(w) && !w.behind}>
-        <b>{w.reaction}</b><small>because of {nameOf(w.type)}, by {w.who.replace(/^User:/, '')}</small><em>{state(w)}</em>
+        <b>{workName(w.reaction)}</b><small>because of {nameOf(w.type)}, by {actor(w.who)}</small><em>{state(w)}</em>
         {#if w.error}<p class="why">Attempt {w.attempts} failed: {w.error}</p>{/if}
-        {#if !readonly && stage.work === 'held'}<button disabled={!due(w) || w.behind || w.asked || w.running} aria-label="Run {w.reaction}" onclick={() => { ask({ what: 'run', event: w.id, reaction: w.reaction }); }}>Run</button>{/if}
+        {#if !readonly && stage.work === 'held'}<button disabled={!due(w) || w.behind || w.asked || w.running} aria-label="Run {workName(w.reaction)}" onclick={() => { ask({ what: 'run', event: w.id, reaction: w.reaction }); }}>Run</button>{/if}
     </li>{/each}</ul>
     {#if stage.others}<p>And {stage.others} more from before the lens was there: it doesn’t know their events, so they stay where they are.</p>{/if}
 </aside>

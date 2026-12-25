@@ -1,12 +1,13 @@
 // What the views ask of a model: how its declarations hang together. Derived once per project from the IR.
+import type { OnStage } from './people.js';
 import { exprText, typeText, routeOf, type AggregateIR, type CommandIR, type ContextIR, type EventIR, type ExprIR, type Labels, type ListIR, type ModelIR, type RoleIR, type TypeIR, type ViewIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 export { exprText, typeText, routeOf };
 export interface Change { of: string; kind: '+' | '-' | '~'; what: string; from?: string; to?: string }
-export interface Project { key: string; title: string; model: ModelIR; files: { path: string; text: string }[]; at: Record<string, [number, number, number]>; uses: [number, number, number, number, string][]; history: { rev: string; date: string; subject: string; changes: Change[] }[]; coverage: { total: number; pass: number; code: number; hits: Record<string, number>; results: Record<string, string> }; csharp: Record<string, string>; routes?: [string, string, string][]; live?: boolean; start?: Partial<{ flow: string; life: string; trace: string; test: string }>;
+export interface Project { key: string; title: string; model: ModelIR; files: { path: string; text: string }[]; at: Record<string, [number, number, number]>; uses: [number, number, number, number, string][]; history: { rev: string; date: string; subject: string; changes: Change[] }[]; coverage: { total: number; pass: number; code: number; hits: Record<string, number>; results: Record<string, string> }; csharp: Record<string, string>; routes?: [string, string, string][]; live?: boolean; /** Who can be on the stage. */ people?: OnStage[]; /** The systems outside that the lens plays, and what they send. */ systems?: { name: string; title: string; answers: string[]; sends: { what: string; about: boolean }[] }[]; /** What the language says beyond 0.8.0-beta.8: `person`, `waits`, `runs`. */ words?: string[]; start?: Partial<{ flow: string; life: string; trace: string; test: string }>;
     /** The first and last line of each step of a test. */ steps: Record<string, [number, number][]>;
     /** A running product's page: where it opens, and its address for a person ({user}, {roles}, {screen}), when it has one. */ page?: { open: string; as?: string } }
-export type Kind = 'agg' | 'cmd' | 'react' | 'evt' | 'list' | 'view' | 'role' | 'screen' | 'find' | 'rule' | 'state' | 'op' | 'type' | 'err' | 'test' | 'in' | 'ef' | 'field' | 'col';
-export const kindName: Record<string, string> = { agg: 'Aggregate', cmd: 'Command', react: 'Reaction', evt: 'Event', list: 'List', view: 'View', role: 'Role', screen: 'Screen', find: 'Finding', rule: 'Rule', state: 'State', op: 'Operation', type: 'Type', err: 'Error', test: 'Test', in: 'Input', ef: 'Event field', field: 'Field', col: 'Column' };
+export type Kind = 'sys' | 'agg' | 'cmd' | 'react' | 'evt' | 'list' | 'view' | 'role' | 'screen' | 'find' | 'rule' | 'state' | 'op' | 'type' | 'err' | 'test' | 'in' | 'ef' | 'field' | 'col';
+export const kindName: Record<string, string> = { sys: 'System', agg: 'Aggregate', cmd: 'Command', react: 'Reaction', evt: 'Event', list: 'List', view: 'View', role: 'Role', screen: 'Screen', find: 'Finding', rule: 'Rule', state: 'State', op: 'Operation', type: 'Type', err: 'Error', test: 'Test', in: 'Input', ef: 'Event field', field: 'Field', col: 'Column' };
 
 export interface Item { id: string; kind: Kind; name: string; ctx: string; docs: string[]; labels: Labels; of?: string }
 export interface Reader { role: string; when?: string }
@@ -63,6 +64,8 @@ export class Graph {
     eventOf(c: ContextIR, x: CommandIR, e: { event: string; entity?: string }) { return `evt:${c.name}.${x.aggregate}.${e.entity ? e.entity + '.' : ''}${e.event}`; }
     emits(id: string): string[] { const m = this.commands.get(id); return m ? [...new Set(m.x.emits.map(e => this.eventOf(m.c, m.x, e)))] : []; }
     raisedBy(evt: string): string[] { return [...this.commands.keys()].filter(k => this.emits(k).includes(evt)); }
+    /** The command that records all of these events, when only one does. */
+    records(events: (string | undefined)[]): string | undefined { const known = events.filter(e => e !== undefined), by = known.length ? [...this.commands.keys()].filter(k => known.every(e => this.emits(k).includes(e))) : []; return by.length === 1 ? by[0] : undefined; }
 
     /** The roles that may run a command, each with its condition. */
     runners(id: string): Reader[] {

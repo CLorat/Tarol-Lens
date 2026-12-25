@@ -5,7 +5,10 @@
     import NodeCard from '../NodeCard.svelte';
     import type { Graph } from '../model';
     import { flowPicture, type Card, type Picture } from '../scenes';
-    import { Reader, compare, modelTest, browserTest, type Msg, type Played, type Playing as PlayingTest, type Stage, type Step } from '../live';
+    import { domain, onStage, type OnStage } from '../people';
+    import Lanes from '../Lanes.svelte';
+    import Outside from '../Outside.svelte';
+    import { Reader, compare, modelTest, browserTest, type Msg, type System, type Played, type Playing as PlayingTest, type Stage, type Step } from '../live';
     import StageBar from '../StageBar.svelte';
     import Tray from '../Tray.svelte';
     import Fire from '../Fire.svelte';
@@ -17,8 +20,8 @@
     let mode: 'asking' | 'live' | 'recorded' | 'none' = $state('asking'), rec: Recording | null = $state.raw(null);
     // svelte-ignore state_referenced_locally
     const blank = () => new Reader(g, g.p.routes ?? []);
-    let reader = blank(), all: Step[] = $state.raw([]), shown = $state(0), playing = $state(true), speed = $state(1), tab: 'model' | 'browser' | null = $state(null), canvas: Canvas | undefined = $state(), stories = $state.raw(reader.stories), stages: Stage[] = $state.raw([]), problems: string[] = $state.raw([]), firing: Msg | null = $state.raw(null), refused = $state('');
-    const refresh = () => { all = [...reader.steps].sort((a, b) => a.when - b.when); stories = [...reader.stories]; stages = [...reader.stages]; problems = [...new Set(reader.problems)]; };
+    let reader = blank(), all: Step[] = $state.raw([]), shown = $state(0), playing = $state(true), speed = $state(1), tab: 'model' | 'browser' | null = $state(null), canvas: Canvas | undefined = $state(), stories = $state.raw(reader.stories), stages: Stage[] = $state.raw([]), problems: string[] = $state.raw([]), firing: Msg | null = $state.raw(null), refused = $state(''), outside: System[] = $state.raw([]);
+    const refresh = () => { all = [...reader.steps].sort((a, b) => a.when - b.when); stories = [...reader.stories]; stages = [...reader.stages]; problems = [...new Set(reader.problems)]; outside = reader.systems; };
     let es: EventSource | undefined, timer: ReturnType<typeof setTimeout>;
     void (async () => {
         if (g.p.live) { es = new EventSource('/stream'); es.onmessage = e => { hear(JSON.parse(e.data as string) as Msg); }; mode = 'live'; }
@@ -27,7 +30,7 @@
     // ---- a test of the model plays on the product: the next step is played when the picture has shown the one before ----
     let t: PlayingTest | undefined = $state.raw(undefined), listed = $state(false), results: Record<string, Told> = $state({}), done: [number, number] | null = $state(null), asking = false;
     /** Nothing has happened yet, but how the host is stays known. */
-    const fresh = () => { const is = reader.stages.at(-1); reader = blank(); if (is) reader.add(is); shown = 0; };
+    const fresh = () => { const is = reader.stages.at(-1), { systems } = reader; reader = blank(); reader.systems = systems; if (is) reader.add(is); shown = 0; };
     const hear = (m: Msg) => {
         if (m.t === 'result') { results[`${m['context']}.${m['test']}`] = { outcome: m['outcome'], ...(m['why'] ? { why: m['why'] } : {}) }; done = m['done'] === m['of'] ? null : [m['done'], m['of']]; return; }
         // a test has a world of its own, and so has its story here
@@ -44,11 +47,22 @@
     // the product's page follows the picture: after a step it is the page of whoever did it
     const seen = $derived(t?.steps.findLast(s => s.page && (caught || s.i < at)));
     let page: Played['page'] = $state.raw(undefined);
-    $effect(() => { if (seen) page = seen.page; });
-    const base = `http://127.0.0.1:${Number(location.port) + 1}`;
-    const address = $derived.by(() => { const p = g.p.page; if (!p) return ''; if (!t) return base + p.open; const x = page ?? { user: Object.keys(t.people)[0] ?? 'someone', roles: Object.values(t.people)[0] ?? [], aggregate: '' }; return base + (p.as ?? '/#{screen}').replace('{user}', encodeURIComponent(x.user)).replace('{roles}', x.roles.map(encodeURIComponent).join(',')).replace('{screen}', (x.aggregate && g.pageOf(t.context, x.aggregate, x.id)) || '/'); });
+    $effect(() => { if (seen) { page = seen.page; look = undefined; } });
+    // ---- the left side: everybody's page at an address of its own, so that each stays signed in, and the systems outside ----
+    // svelte-ignore state_referenced_locally
+    const people = g.p.people ?? [], systems = g.p.systems ?? [], cast = $derived(t ? onStage(Object.entries(t.people)) : people);
+    /** A person's page by their part of the address, a system as ~name. `look`: whom the hand chose while a test plays, until its next step. */
+    let open: string[] = $state([people[0]?.host ?? '']), front = $state(people[0]?.host ?? ''), side = $state(false), again: Record<string, number> = $state({}), look: string | undefined = $state();
+    const waitsAt = (system: string) => outside.find(s => s.name === system)?.calls.filter(c => c.waits).length ?? 0;
+    const show = (key: string) => { if (t) { look = key; return; } if (!open.includes(key)) open = [...open, key]; front = key; };
+    const close = (key: string) => { open = open.filter(k => k !== key); if (front === key) front = open.at(-1)!; };
+    const beside = () => { side = !side; if (side && open.length === 1) { const other = [...people.map(p => p.host), ...systems.map(s => `~${s.name}`)].find(k => !open.includes(k)); if (other) open = [...open, other]; } };
+    const address = (who: OnStage | undefined, screen = '/') => { const p = g.p.page!; return `http://${who ? `${who.host}.${domain}` : '127.0.0.1'}:${Number(location.port) + 1}${who && (p.as || t) ? (p.as ?? '/#{screen}').replace('{user}', encodeURIComponent(who.name)).replace('{roles}', who.roles.map(encodeURIComponent).join(',')).replace('{screen}', screen) : p.open}`; };
+    const onPage = $derived(t && !look?.startsWith('~') ? cast.find(p => p.host === look) ?? cast.find(p => p.name === page?.user) ?? cast[0] : undefined), theirs = $derived(t && g.p.page ? address(onPage ?? cast.find(p => p.name === page?.user) ?? cast[0], (page?.aggregate && g.pageOf(t.context, page.aggregate, page.id)) || '/') : '');
+    /** Whose roles the lens knows: it signs them in with these. */
+    const roles = $derived(Object.fromEntries((t || g.p.page?.as?.includes('{roles}') ? cast : []).map(p => [p.name, p.roles]))), names = $derived([...cast.map((p): [string, string] => [p.name, p.name]), ...systems.map((s): [string, string] => [`~${s.name}`, s.title])]);
     // the product takes milliseconds; the picture takes its time, and hurries when it falls behind
-    const pace: Record<string, number> = { act: 620, ask: 520, command: 950, refused: 1900, event: 850, fire: 1500, react: 1150, list: 380, read: 420, check: 700, odd: 420 };
+    const pace: Record<string, number> = { act: 620, ask: 520, command: 950, refused: 1900, event: 850, fire: 1500, react: 1150, list: 380, read: 420, check: 700, call: 1300, reply: 950, send: 1300, odd: 420 };
     const settled = (s: Step) => mode === 'recorded' || Date.now() - s.s > 350;
     let last = 0; const tick = () => { let wait = 120; const next = all[shown]; if (playing && next && settled(next)) { shown++; last = Date.now(); wait = pace[next.kind]! / speed / (mode === 'live' ? Math.max(1, (all.length - shown) / 9) : 1); } else if (playing && !next && t && !t.outcome && !asking && Date.now() - last > 600 / speed) { last = Date.now(); void tell('/play/step'); } timer = setTimeout(tick, wait); }; tick();
     onDestroy(() => { clearTimeout(timer); es?.close(); });
@@ -56,7 +70,12 @@
     const rootOf = (i: number): string | undefined => { for (let s = stories[i]; s; s = s.cause !== undefined ? stories[s.cause] : undefined) if (s.root) return s.root; return undefined; };
     // a story shows its command's flow; before the first command the one before stays
     const root = $derived.by(() => { for (let i = now?.story ?? -1; i >= 0; i--) { const r = rootOf(i); if (r && all.some((s, n) => n < shown && s.story === i && s.kind !== 'act')) return r; } return undefined; });
-    const picture: Picture | null = $derived(root ? flowPicture(g, root, { data: true, reads: true, checks: true }) : null);
+    // the systems outside stand in the picture where they were seen at work; as text, so that it is drawn anew only when that changes
+    const work = $derived(JSON.stringify([...new Map(all.flatMap(s => {
+        const after = s.kind === 'call' ? all.find(e => e.kind === 'event' && e.m['id'] === s.m['event'])?.ref : undefined, did = s.kind === 'send' ? all.find(c => c.kind === 'command' && c.story === s.story) : undefined, before = did?.ref ?? did?.like;
+        return after || before ? [[`${after ?? before} ${s.title}`, { system: s.m['system'], title: s.m['title'], what: s.title, ...(after ? { after } : { before }) }] as const] : [];
+    })).values()]));
+    const picture: Picture | null = $derived(root ? flowPicture(g, root, { data: true, reads: true, checks: true, outside: JSON.parse(work) }) : null);
     const mine = $derived.by(() => { const on = new Set<number>(); for (let s = story; s; s = s.cause !== undefined ? stories[s.cause] : undefined) on.add(s.id); return all.slice(0, shown).filter(s => on.has(s.story) && s.ref); });
     interface Lit { values: Record<string, string>; rule?: string; refused?: boolean; ok?: boolean; odd?: boolean }
     const lit = $derived.by(() => { const m = new Map<string, Lit>();
@@ -70,14 +89,13 @@
             if (s.kind === 'read') { const i = g.items.get(s.ref!)!; for (const x of g.screensOf(i.name, i.ctx)) m.set(x, { values: {} }); } }
         return m; });
     const dress = (c: Card): Card => { const l = lit.get(c.id); if (!l) return c; return { ...c, rows: c.rows.map(r => r.id in l.values ? { ...r, note: l.values[r.id]!, tone: 'real' as const } : r.tone === 'rule' ? { ...r, tone: l.rule === r.id ? 'broken' as const : l.ok ? 'held' as const : r.tone } : r) }; };
-    $effect(() => { void picture; const c = canvas, at = mine.at(-1), from = at && (at.kind === 'list' || at.kind === 'read' ? mine.findLast(s => s.kind === 'event') : at.kind === 'event' ? mine.findLast(s => s.kind === 'command' || s.kind === 'react') : at.kind === 'react' ? mine.findLast(s => s.kind === 'event') : undefined), held = rest && at?.kind !== 'react' && at?.kind !== 'fire' ? [...waits].filter(id => mine.some(s => s.kind === 'event' && asOf?.waiting.some(w => w.id === s.m['id'] && g.items.get(id)!.name === w.reaction))) : [],
+    $effect(() => { void picture; const c = canvas, at = mine.at(-1), from = at && (at.kind === 'list' || at.kind === 'read' || at.kind === 'call' || at.kind === 'reply' ? mine.findLast(s => s.kind === 'event') : at.kind === 'event' ? mine.findLast(s => s.kind === 'command' || s.kind === 'react') : at.kind === 'react' ? mine.findLast(s => s.kind === 'event') : undefined), held = rest && at?.kind !== 'react' && at?.kind !== 'fire' ? [...waits].filter(id => mine.some(s => s.kind === 'event' && asOf?.waiting.some(w => w.id === s.m['id'] && g.items.get(id)!.name === w.reaction))) : [],
         // at rest, the picture goes to what waits and to the event it waits for
         last = held.length ? [held[0], mine.findLast(s => s.kind === 'event' && asOf?.waiting.some(w => w.id === s.m['id']))?.ref].filter(x => x !== undefined) : [at?.ref, from?.ref].filter(x => x !== undefined); if (c && last.length) setTimeout(() => { c.show(last); }, 30); });
     const frame = $derived.by(() => { if (!rec) return null; const next = all[shown], t = next ? next.s : Infinity; let f = rec.frames[0]?.[1] ?? null; for (const [s, d] of rec.frames) if (s <= t + 30) f = d; return f; });
-    const verdict = $derived(shown === all.length && all.length ? compare(g, all, standIns) : null);
-    const code = $derived(tab === 'model' ? modelTest(g, all.slice(0, shown)) : tab === 'browser' ? browserTest(all.slice(0, shown)) : '');
+    const verdict = $derived(shown === all.length && all.length ? compare(g, all, standIns, roles) : null);
+    const code = $derived(tab === 'model' ? modelTest(g, all.slice(0, shown), roles) : tab === 'browser' ? browserTest(all.slice(0, shown)) : '');
     let copied = $state(false); const copy = () => { void navigator.clipboard.writeText(code).then(() => { copied = true; setTimeout(() => { copied = false; }, 1500); }); };
-    let strip: HTMLElement | undefined = $state(); $effect(() => { void shown; const e = strip?.querySelector('.now'); if (e && strip) strip.scrollTo({ left: (e as HTMLElement).offsetLeft - strip.clientWidth / 2, behavior: 'smooth' }); });
     // the tray keeps step with the picture; the clock and the switches show how it is
     const asOf = $derived.by(() => { const next = all[shown]; return (next ? stages.findLast(x => x.s < next.s) : undefined) ?? (next ? stages[0] : stages.at(-1)); }), current = $derived(mode === 'live' ? stages.at(-1) : asOf);
     const ask = (m: Record<string, unknown>) => { refused = ''; playing = true; void fetch('/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(m) }).then(r => r.json()).then((a: { ok: boolean; why?: string }) => { refused = a.ok ? '' : a.why ?? 'The host did not do that.'; }, () => { refused = 'The lens server does not answer.'; }); };
@@ -87,20 +105,34 @@
     const clear = () => { fresh(); tab = null; firing = null; refused = ''; refresh(); if (mode === 'live') void fetch('/log', { method: 'DELETE' }); };
 </script>
 {#if mode === 'none'}<p class="empty">{g.p.title} doesn’t run here. Start it beside its model with <code>tarol-lens live</code>.</p>
-{:else}<div class="live">
+{:else}<div class="live" class:wide={side && !t}>
     <section class="product">
-        {#if mode === 'live' && g.p.model.contexts.some(c => c.tests.length)}{#if t}<Playing {g} {t} {at} over={!!t.outcome && caught} held={!playing} {next} again={() => { play(t!.context, t!.test); }} {back} />{:else if listed}<Tests {g} {results} {done} {play} all={() => { done = [0, g.p.model.contexts.reduce((n, c) => n + c.tests.length, 0)]; void tell('/play/all').then(() => { done = null; }); }} close={() => { listed = false; }} />{:else}<div class="offer"><button onclick={() => { listed = true; }}>Play a test of the model</button></div>{/if}{/if}
-        {#if mode === 'live' && !g.p.page}<p class="empty">This product has no page in its tarol-lens.json: play its tests, or use its API.</p>
-        {:else if mode === 'live'}{#key `${address} ${seen?.i ?? ''}`}<iframe src={address} title="The running product"></iframe>{/key}{:else if frame}<img src={frame} alt="The product at this step" />{/if}</section>
+        {#if mode === 'live' && t}<Playing {g} {t} {at} over={!!t.outcome && caught} held={!playing} {next} again={() => { play(t!.context, t!.test); }} {back} />{:else if listed}<Tests {g} {results} {done} {play} all={() => { done = [0, g.p.model.contexts.reduce((n, c) => n + c.tests.length, 0)]; void tell('/play/all').then(() => { done = null; }); }} close={() => { listed = false; }} />{/if}
+        {#if mode === 'live'}<nav class="cast" aria-label="On the stage">
+            {#if g.p.page}{#each cast as p (p.host)}<button aria-pressed={t ? onPage?.host === p.host : front === p.host || side && open.includes(p.host)} title={p.roles.join(', ')} onclick={() => { show(p.host); }}>{p.name}</button>{/each}{/if}
+            {#each systems as s (s.name)}{@const n = waitsAt(s.name)}<button class="sys" aria-pressed={t ? look === `~${s.name}` : front === `~${s.name}` || side && open.includes(`~${s.name}`)} onclick={() => { show(`~${s.name}`); }}>{s.title}{#if n}<span aria-label="{n} waiting">{n}</span>{/if}</button>{/each}
+            <i></i>
+            {#if !t}{#if cast.length + systems.length > 1}<button aria-pressed={side} onclick={beside}>Side by side</button>{/if}{#if g.p.page && !front.startsWith('~')}<button onclick={() => { again[front] = (again[front] ?? 0) + 1; }}>Reload</button>{/if}{#if !listed && g.p.model.contexts.some(c => c.tests.length)}<button onclick={() => { listed = true; }}>Play a test of the model</button>{/if}{/if}
+        </nav>{/if}
+        {#if mode === 'live'}<div class="panes" class:side={side && !t}>
+            {#if t && g.p.page}<div class="pane" class:off={look?.startsWith('~')}>{#key `${theirs} ${seen?.i ?? ''}`}<iframe src={theirs} title="The running product"></iframe>{/key}</div>
+            {:else if !t}{#each open.filter(k => !k.startsWith('~')) as k (k)}{@const p = people.find(x => x.host === k)}<div class="pane" class:off={!side && front !== k}>
+                {#if side && p}<header><b>{p.name}</b><small>{p.roles.join(', ')}</small>{#if open.length > 1}<button onclick={() => { close(k); }} aria-label="Close {p.name}">✕</button>{/if}</header>{/if}
+                {#if g.p.page}{#key again[k]}<iframe src={address(p)} title={p ? `The running product, ${p.name}` : 'The running product'}></iframe>{/key}{:else}<p class="empty">This product has no page in its tarol-lens.json: play its tests, or use its API.</p>{/if}</div>{/each}{/if}
+            {#each systems.filter(s => t ? look === `~${s.name}` : open.includes(`~${s.name}`)) as s (s.name)}<div class="pane" class:off={!t && !side && front !== `~${s.name}`}>
+                {#if side && !t && open.length > 1}<header><b>{s.title}</b><small>outside the product</small><button onclick={() => { close(`~${s.name}`); }} aria-label="Close {s.title}">✕</button></header>{/if}
+                <Outside system={s} state={outside.find(x => x.name === s.name)} tell={(path, body) => { playing = true; void tell(path, body); }} /></div>{/each}
+        </div>{:else if frame}<img src={frame} alt="The product at this step" />{/if}</section>
     <section class="behind">
         {#if current}<StageBar stage={current} {ask} readonly={mode !== 'live'} />{/if}
         {#each problems as p (p)}<p class="note">{p}</p>{/each}
         {#if refused}<p class="note no" role="alert">{refused}<button onclick={() => { refused = ''; }} aria-label="Close">✕</button></p>{/if}
         <div class="scene">
-            {#if picture}<Canvas bind:this={canvas} {picture} onpick={c => { if (c?.ref) go(c.ref); }} glow={new Set(lit.keys())} hot={now?.ref ?? null} readable={0.5}>{#snippet node(c, far)}<NodeCard c={dress(c)} {far} mark={lit.get(c.id)?.refused ? 'refused' : lit.get(c.id)?.ok ? 'ok' : waits.has(c.id) ? 'waits' : undefined} />{/snippet}</Canvas>
+            {#if picture}<Canvas bind:this={canvas} {picture} onpick={c => { if (c?.kind === 'sys') show(`~${c.id.slice(4)}`); else if (c?.ref) go(c.ref); }} glow={new Set(lit.keys())} hot={now?.ref ?? null} readable={0.5}>{#snippet node(c, far)}<NodeCard c={dress(c)} {far} mark={lit.get(c.id)?.refused ? 'refused' : lit.get(c.id)?.ok ? 'ok' : waits.has(c.id) ? 'waits' : undefined} />{/snippet}</Canvas>
             {:else}<p class="empty">Use the product on the left. What it does shows here.</p>{/if}
             {#if now}{#key now.key}<div class="say {now.kind}"><b>{now.title}</b><span>{now.sub}</span>{#if now.ms}<time>{now.ms < 10 ? now.ms.toFixed(1) : Math.round(now.ms)} ms</time>{/if}
-                {#if event && (!playing || shown === all.length)}<span class="fires"><button onclick={() => { ask({ what: 'again', event: event['id'] }); }}>Deliver again</button><button onclick={() => { firing = event; tab = null; }}>As if …</button></span>{/if}</div>{/key}{/if}
+                {#if event && (!playing || shown === all.length)}<span class="fires"><button onclick={() => { ask({ what: 'again', event: event['id'] }); }}>Deliver again</button><button onclick={() => { firing = event; tab = null; }}>As if …</button></span>{/if}
+                {#if mode === 'live' && now.kind === 'call' && outside.some(s => s.calls.some(c => c.waits && c.n === now.m['call']))}<span class="fires"><button onclick={() => { show(`~${now.m['system']}`); }}>Answer it</button></span>{/if}</div>{/key}{/if}
             {#if tab}<div class="made"><header><b>{tab === 'model' ? 'As a test of the model' : 'As a browser test'}</b><button onclick={copy}>{copied ? 'Copied' : 'Copy'}</button><button onclick={() => { tab = null; }} aria-label="Close">✕</button></header><pre>{code}</pre></div>{/if}
             {#if firing}{#key firing['id']}<Fire event={firing} title={String(firing['type']).split(/[.+]/).at(-1)!} {ask} close={() => { firing = null; }} />{/key}{/if}
         </div>
@@ -112,6 +144,6 @@
             {#if mode === 'live'}<button onclick={clear}>Clear</button>{:else}<span class="tag">Recording of a real run</span>{/if}
             <button class:on={tab === 'model'} disabled={!shown} onclick={() => { tab = tab === 'model' ? null : 'model'; }}>Model test</button><button class:on={tab === 'browser'} disabled={!shown} onclick={() => { tab = tab === 'browser' ? null : 'browser'; }}>Browser test</button>
             {#if verdict?.of}<span class="agree" class:no={verdict.differs.length} title={verdict.differs.join('\n')}>{verdict.differs.length ? verdict.differs[0] : `Product and model agree: ${verdict.same} of ${verdict.of}`}</span>{/if}</div>
-        <ol bind:this={strip}>{#each all as s, i (s.key)}{#if i === 0 || all[i - 1]!.story !== s.story}<li class="sep">{stories[s.story]!.title || 'Looking around'}</li>{/if}<li class={s.kind} class:now={i === shown - 1} class:todo={i >= shown}><button onclick={() => { shown = i + 1; playing = false; }} title={s.sub}><i></i><b>{s.title}</b><small>{s.sub}</small></button></li>{/each}</ol>
+        <Lanes {all} {stories} {shown} {names} pick={i => { shown = i; playing = false; }} />
     </footer>
 </div>{/if}

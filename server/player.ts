@@ -3,6 +3,7 @@
 // from outside is said, not skipped: the test is then "not playable".
 import { randomBytes } from 'node:crypto';
 import { routeOf, type AggregateIR, type CommandIR, type ContextIR, type GrantIR, type ListConditionIR, type LiteralIR, type ModelIR, type TestIR, type TestStepIR, type TestValueIR, type TypeIR } from '../../Tarol-Language/packages/language/src/ir.ts';
+import { onStage } from '../app/src/people.ts';
 import { Stage, type Message, type Person } from './stage.ts';
 
 export type Outcome = 'passed' | 'failed' | 'unplayable';
@@ -35,12 +36,19 @@ export function agrees(got: unknown, want: unknown): boolean {
 }
 const show = (v: unknown) => v === null || v === undefined ? 'nothing' : typeof v === 'string' ? v : JSON.stringify(v);
 
-/** The person each name of the test is on the product: the fewest roles that may do what the test has them do. The language's tests name no roles. */
+/** Steps that the language knows from the version after 0.8.0-beta.8 on (Tarol-Language D-81, D-82), beside those of the version the lens is built with. */
+export type StepIR = TestStepIR | { kind: 'waits' | 'runs'; command: string };
+type By = { claims?: string[] };
+/**
+ * The person each name of the test is on the product: with the roles the model declares for them, otherwise the fewest that may do what
+ * the test has them do.
+ */
 export function cast(c: ContextIR, t: TestIR): Map<string, string[]> {
-    const does = new Map<string, Set<string>>();
-    for (const s of t.steps) if ((s.kind === 'given' || s.kind === 'when') && !c.commands.find(x => x.name === s.command)?.internal) { const u = s.user ?? 'someone'; does.set(u, (does.get(u) ?? new Set()).add(s.command)); }
+    const does = new Map<string, Set<string>>(), declared = new Map<string, string[]>();
+    for (const s of t.steps) if ((s.kind === 'given' || s.kind === 'when') && !c.commands.find(x => x.name === s.command)?.internal) { const u = s.user ?? 'someone', { claims } = s as By; does.set(u, (does.get(u) ?? new Set()).add(s.command)); if (claims) declared.set(u, claims); }
     const may = (cmd: string) => c.roles.flatMap(r => { const g = r.grants.filter(x => x.action === 'execute' && x.targets.some(y => y.kind === 'command' && y.name === cmd)); return g.length ? [{ claim: r.claim, free: g.some(x => !x.condition) }] : []; });
     return new Map([...does].map(([who, commands]) => {
+        const known = declared.get(who); if (known) return [who, known];
         const roles = new Set<string>(), left = [...commands].map(may).filter(m => m.length);
         for (const m of left.sort((a, b) => a.length - b.length)) if (!m.some(r => roles.has(r.claim))) roles.add((m.find(r => r.free) ?? m[0]!).claim);
         return [who, [...roles]];
@@ -52,23 +60,23 @@ export class Play {
     readonly c: ContextIR; private i = 0; private began = 0; private started = performance.now(); private over: { outcome: Outcome; why?: string; step?: number } | undefined;
     /** Test names → the product's ids, and which aggregate an id is. */
     private bound = new Map<string, string>(); private latest = new Map<string, string>(); private kind = new Map<string, string>();
-    private since: Message[] = []; private last: { error?: string; target?: string; own?: string } | undefined; private seen = 0; private position = '';
+    private since: Message[] = []; private last: { error?: string; target?: string; own?: string } | undefined; private seen = 0; private position = ''; private acts: Person | undefined;
     constructor(private readonly stage: Stage, private readonly url: string, model: ModelIR, context: string, readonly test: TestIR) {
         const c = model.contexts.find(x => x.name === context); if (!c) throw new Error(`no context ${context}`); this.c = c; this.people = cast(c, test);
     }
-    get next(): TestStepIR | undefined { return this.over ? undefined : this.test.steps[this.i]; }
+    get next(): StepIR | undefined { return this.over ? undefined : this.test.steps[this.i]; }
     get result(): Result { return { test: this.test.name, context: this.c.name, ms: Math.round(performance.now() - this.started), steps: this.steps, ...(this.over ?? { outcome: 'passed' as const }) }; }
 
     /** Opens the test's own world: a tenant where nothing has happened, at the test's own time, with the workers held. */
     async begin() {
         const first = this.test.steps.find(s => 'time' in s && s.time) as { time?: string } | undefined, at = first?.time ? utc(first.time) : this.stage.state?.['clock']?.now ?? new Date().toISOString();
         this.stage.say({ t: 'test', what: 'begin', at: Date.now(), test: this.test.name, context: this.c.name, tenant: this.tenant, people: Object.fromEntries(this.people), steps: this.test.steps.length });
-        this.began = this.stage.log.at(-1)!.n; this.seen = this.began;
+        this.began = this.stage.log.at(-1)!.n; this.seen = this.began; this.stage.playing = true; this.stage.seat(onStage(this.people), this.tenant);
         await this.does({ what: 'lists', hold: false }); await this.does({ what: 'story', tenant: this.tenant, at });
         if (this.c.tenancy === 'global') this.end('unplayable', `${this.c.name} has no tenants, so its tests would see each other's data.`);
     }
     /** The product goes back to its own time and work. */
-    async leave() { this.stage.person = undefined; await this.stage.ask({ what: 'end-story' }); }
+    async leave() { this.stage.playing = false; this.stage.seat([]); await this.stage.ask({ what: 'end-story' }); }
 
     /** Plays one step; undefined when the test is over. */
     async step(): Promise<Played | undefined> {
@@ -78,15 +86,15 @@ export class Play {
             if (!(e instanceof Failed) && !(e instanceof Unplayable)) throw e;
             p = { i, ok: false, how: s.kind, why: e.message }; this.end(e instanceof Failed ? 'failed' : 'unplayable', e.message, i);
         }
-        if ((s.kind === 'given' || s.kind === 'when') && this.stage.person) p.page = { user: this.stage.person.user, roles: this.stage.person.roles, aggregate: this.c.commands.find(x => x.name === s.command)!.aggregate, ...(this.last?.target && !this.last.error ? { id: this.last.target } : {}) };
+        if ((s.kind === 'given' || s.kind === 'when') && this.acts) p.page = { user: this.acts.user, roles: this.acts.roles, aggregate: this.c.commands.find(x => x.name === s.command)!.aggregate, ...(this.last?.target && !this.last.error ? { id: this.last.target } : {}) };
         this.steps.push(p); this.stage.say({ t: 'test', what: 'step', at: Date.now(), ...p }); if (this.over) this.stage.say({ t: 'test', what: 'end', at: Date.now(), ...this.over });
         return p;
     }
     async all() { await this.begin(); while (await this.step()) { /* next */ } await this.leave(); return this.result; }
-    private end(outcome: Outcome, why?: string, step?: number) { this.over = { outcome, ...(why ? { why } : {}), ...(step !== undefined ? { step } : {}) }; }
+    private end(outcome: Outcome, why?: string, step?: number) { this.stage.playing = false; this.over = { outcome, ...(why ? { why } : {}), ...(step !== undefined ? { step } : {}) }; }
 
     // ---- what a step does ----
-    private async play(s: TestStepIR): Promise<string> {
+    private async play(s: StepIR): Promise<string> {
         switch (s.kind) {
             case 'given': case 'when': return this.run(s);
             case 'ok': if (this.last?.error) throw new Failed(`it was refused: ${this.last.error}`); return 'the answer';
@@ -96,6 +104,8 @@ export class Play {
             case 'state': return this.state(s);
             case 'later': await this.does({ what: 'time', ms: s.ms }); return this.drain();
             case 'reactions': return this.drain();
+            case 'waits': return this.waits(s.command);
+            case 'runs': return this.runs(s.command);
             case 'finding': return this.finding(s);
             case 'list': return this.list(s);
             case 'upcast': case 'reads': throw new Unplayable('an event as an older version stored it: the product has no way to store one today, only the .NET test does');
@@ -110,6 +120,8 @@ export class Play {
         return l;
     }
     private waiting() { return ((this.stage.state?.['waiting'] ?? []) as { id: string; reaction: string; stream: string; dueAt: string; error: string | null }[]); }
+    /** What of this name is due, each stream in its order. */
+    private due(reaction: string) { const now = Date.parse(this.stage.state!['clock'].now); return this.waiting().filter(w => w.reaction === reaction && Date.parse(w.dueAt) <= now); }
 
     private value(v: { literal?: LiteralIR; binding?: string; items?: { literal?: LiteralIR; binding?: string }[] }): unknown { return v.items ? v.items.map(x => this.value(x)) : v.literal ? literal(v.literal) : this.bound.get(v.binding!) ?? v.binding!; }
     /** The body: every input the test gives; one it leaves out is null, which the product reads as "none". */
@@ -128,9 +140,9 @@ export class Play {
         let how: string;
         if (x.internal) how = await this.letGo(x, target, s.values);
         else {
-            const roles = this.people.get(who) ?? []; if (!roles.length) throw new Unplayable(`no role of the model may ${x.name}, so nobody can on the product`);
+            const roles = this.people.get(who) ?? []; if (!roles.length && !(s as By).claims) throw new Unplayable(`no role of the model may ${x.name}, so nobody can on the product`);
             const [verb, path] = this.at(routeOf.command(this.c, x)), b = this.body(x, s.values), p = { user: who, roles, tenant: this.tenant };
-            this.stage.person = p;
+            this.acts = p;
             const url = path.replace(/\{(\w+)\}/g, (_, n: string) => { const v = n === lower(x.aggregate) ? target : b.values[n]; if (typeof v !== 'string') throw new Failed(`${x.name} needs a ${n}, and the test has none yet`); delete b.values[n]; return encodeURIComponent(v); });
             const a = await this.http(p, verb, url, b.values, b.photo);
             this.since = await this.recorded();
@@ -163,11 +175,28 @@ export class Play {
         return bad && `${bad['tags']['tarol.reaction']}: ${bad['why'] ?? bad['tags']['tarol.verdict']}`;
     }
     private async drain(): Promise<string> {
-        await this.recorded(); const from = this.seen; await this.does({ what: 'run-all' });
+        await this.recorded(); const from = this.seen; await this.does({ what: 'run-all', patient: true });
         this.since = await this.recorded(); this.last = undefined;
         const w = this.waiting().find(y => y.error), bad = this.stage.log.find(m => m.n > from && m.t === 'span' && m['tags']?.['tarol.reaction'] && m['tags']['tarol.verdict'] !== 'Done');
         if (w ?? bad) throw new Failed(`the reaction ${w ? `${w.reaction} failed: ${w.error}` : `${bad!['tags']['tarol.reaction']} was given up: ${bad!['why'] ?? bad!['tags']['tarol.verdict']}`}`);
         return this.since.length ? `what was due ran and recorded ${this.since.map(name).join(', ')}` : 'nothing was due, or it changed nothing';
+    }
+
+    /** `then waits IssueInvoice`: it is due and nobody has run it. */
+    private async waits(reaction: string): Promise<string> {
+        await this.recorded(); if (this.due(reaction).length) return 'the waiting work';
+        const later = this.waiting().find(w => w.reaction === reaction), others = [...new Set(this.waiting().map(w => w.reaction))];
+        throw new Failed(later ? `${reaction} is due at ${later.dueAt.slice(0, 16).replace('T', ' ')}, and not before` : `${reaction} does not wait; ${others.length ? `${others.join(', ')} do${others.length > 1 ? '' : 'es'}` : 'nothing does'}`);
+    }
+    /** `then runs IssueInvoice`: what of it is due runs, and nothing else; what that causes waits. */
+    private async runs(reaction: string): Promise<string> {
+        await this.waits(reaction); const all = this.due(reaction);
+        for (const w of all) {
+            await this.does({ what: 'run', event: w.id, reaction }); const error = await this.quiet(y => y.id === w.id && y.reaction === reaction);
+            if (error) throw new Failed(`the reaction ${reaction} failed: ${error}`);
+        }
+        this.since = await this.recorded(); this.last = undefined;
+        return `${reaction} was let go${all.length > 1 ? ` ${all.length} times` : ''}, and ${this.since.length ? `recorded ${this.since.map(name).join(', ')}` : 'changed nothing'}`;
     }
 
     // ---- what a step expects ----
