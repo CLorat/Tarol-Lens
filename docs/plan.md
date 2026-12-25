@@ -9,19 +9,19 @@ shows what is waiting, lets one person play everybody, and makes a run repeatabl
 *A sketch. The pages and the picture are captured from a real run, the rest is drawn. Ada's page still says "Active" while Sam's already
 says "Overdue": both were open at the same moment.*
 
-**[tried]** = done on the running rentals host with a throwaway probe, framework unchanged (25 Dec 2026). **[by reading]** = read in the
-code. **[open]** = not looked at.
+**[built]** = works and is tested here (25 Dec 2026). **[tried]** = done once on the running rentals host with a throwaway probe. **[by reading]**
+= read in the code. **[open]** = not looked at. The product and the frameworks are unchanged in all of it.
 
 ## 1. Workers wait for a click
 
 | Kind | In the lens | State |
 |---|---|---|
-| Reactions | held; run one, or all until quiet | **[tried]** the host's worker stopped, one waiting row run by its id |
-| Timers | held; "due tomorrow 15:24", run once the clock is there | **[tried]** the overdue check, after moving the clock |
-| Messages and effects going out | held; the same outbox | **[by reading]** |
-| Messages coming in | held; delivered by a click | **[open]** the in-memory transport has a single step |
-| Jobs | held; "run now" | **[by reading]** the single step is internal in Tarol-Net |
-| Lists and search | **run by themselves**, with a switch to hold them | **[tried]** a held list kept showing the old row until its step |
+| Reactions | held; run one, or all until quiet | **[built]** the host's own worker gets only the rows that were let go |
+| Timers | held; "due in 23 h", run once the clock is there | **[built]** |
+| Messages and effects going out | held; the same outbox | **[by reading]** built the same way, no example has one |
+| Messages coming in | held; delivered by a click | **[open]** the lens says that it can't hold them yet |
+| Jobs | held; "run now" | **[open]** the lens says that it can't hold them yet; the single step is internal in Tarol-Net |
+| Lists and search | **run by themselves**, with a switch to hold them | **[built]** a held list shows what it knew until it is updated |
 
 A **waiting tray** beside the picture holds one card per waiting piece of work: what, because of which event, since or until when, how
 many attempts. Click it and the picture plays it. Buttons: *run this*, *run all*, *hold / let run*.
@@ -36,8 +36,8 @@ in the moment before the list knows?
 | | What happens | Good for | State |
 |---|---|---|---|
 | **By its command** (default) | the lens offers the commands that record it, filled in | everything: the history stays valid | next |
-| **Deliver again** | an event that exists goes to its reactions a second time | "is this safe when it arrives twice?" | **[tried]** `IssueInvoice` answered *replayed*, still one invoice |
-| **As if** | an invented event goes to the reactions; it isn't stored, what the reactions do is | "what would follow?" | **[tried]** with a copy of `Returned` under a new id: a second invoice |
+| **Deliver again** | an event that exists goes to its reactions a second time | "is this safe when it arrives twice?" | **[built]** `IssueInvoice` knows it already: still one invoice |
+| **As if** | an invented event goes to the reactions; it isn't stored, what the reactions do is | "what would follow?" | **[built]** a copy of `Returned` with other values: a second invoice |
 | **Store it past the rules** | written into the stream without its command | | not planned: it makes histories no product can have |
 
 An "as if" event never reaches the lists, since it isn't in the store. Play, in the browser, can show that part.
@@ -45,12 +45,13 @@ An "as if" event never reaches the lists, since it isn't in the store. Play, in 
 ## 3. Time stands still
 
 The host has one `TimeProvider`, and everything in Tarol asks it. The lens replaces it with a clock that has three states: **paused**
-(the default), **moved on** (+1 h, +1 day, *to the next timer*), and **running**.
+(the default), **moved on** (+1 h, +1 day, *to the next timer*), and **running**. **[built]**
 
 * A clock lives inside one process, so it can't be shared as an object between host, mocks and pages. The lens **owns** the time and tells
   the others. **[by reading]** The mock environment of an existing Tarol product moves its host's clock this way today, over an endpoint.
 * Pausing the clock alone doesn't stop the workers, and holding the workers doesn't stop the clock. The stage needs both.
 * Time never goes back. *Back* means: replay the scenario up to that step.
+* On a database with a past the clock starts at its last event, if that lies ahead of the real time. **[built]**
 * Leases, retries and sign-in tokens stay on the real clock; Tarol-Net has a second clock for the first two (`UseInfrastructureTime`).
 * The pages ask the browser for the time ("3 minutes ago"). The script the lens puts into the page can answer with the lens' time.
   **[open]**, and the sign-in library must not see it.
@@ -80,25 +81,14 @@ A mocked system is one more pane, with buttons instead of pages: *Paid*, *Declin
 
 ## 6. Scenarios: record, replay, compare
 
-Record what went **in**, in order, and what came **out**:
+**A scenario is a `test` of the model**, not a file format of its own: people, a clock, waiting reactions and expectations are in the
+language already. What that means, what is missing and an example: [language.md](language.md). It lives in the product's repository, beside the
+model (owner, 25 Dec 2026).
 
-```jsonc
-{ "scenario": "Early return, then overdue", "model": "rentals", "from": "three-bikes", "start": "2026-11-02T10:00",
-  "people": { "ada": ["rider"] },
-  "steps": [
-    { "ada": "StartRental", "with": { "bike": "B-12" }, "as": "ride", "records": ["Started", "OverdueCheckDue"] },
-    { "ada": "ReturnBike", "on": "ride", "refused": "Rental.ReturnTooEarly" },
-    { "wait": "25h" },
-    { "run": "MarkRentalOverdue", "on": "ride", "records": [{ "MarkedOverdue": { "fee": 50 } }] },
-    { "ada": "ReturnBike", "on": "ride", "records": [{ "Returned": { "amountDue": 99 } }, "RodeLong"] },
-    { "run": "IssueInvoice", "on": "ride", "records": [{ "Issued": { "amount": 99 } }] },
-    { "payments": "paid", "on": "ride", "records": ["Settled"] } ] }
-```
-
-* Ids become names, times count from the start, so two runs can be compared.
-* `run` steps are in the file. The order of the workers is part of the scenario, so a race replays the same way each time.
+* Ids are names (`-> ride`) and times count from the start, so two runs can be compared.
+* What is let run, and when, is part of the scenario. So a race replays the same way each time.
 * Every replay gets a fresh host, in the state the scenario starts from (section 7), with the clock at the start.
-* Three ways to replay the same file: against the **host** (fast, for CI), through the **page** (the browser test), in the **lens** at
+* Three ways to replay the same text: against the **host** (fast, for CI), through the **page** (the browser test), in the **lens** at
   reading speed, to watch.
 
 **For a bug:** record it, click the step that is wrong, say what should have happened. The scenario is red. Fix it, replay, it is
@@ -106,12 +96,12 @@ green, and it stays in the product's repository.
 **For regression:** replay all of them. Where something differs, both runs stand side by side from the first difference. Meant?
 Accept it, like a snapshot. Not meant? You are looking at the step that broke.
 
-A rule bug is better kept as a test in the `.tarol` model, and the lens already writes that one. A scenario is for what the model's test
-can't see: the page, the order of the workers, retries, the store, C# code.
+The same text also runs as the generated .NET test, in memory. That one finds a broken rule in milliseconds. On the host it finds what a test
+of the model can't see: the store, access, the order of the workers, C# code, the page.
 
 ## 7. Start from a database state
 
-A scenario says where it begins: `"from": "three-bikes"`. That is **another scenario**, played first.
+A scenario says where it begins: `from ThreeBikes`. That is **another scenario**, played first.
 
 * It goes through the commands, so the state is always one the product can really have, and it survives a change of the model better than a
   copy of tables. Because it can move the clock, "rented three weeks ago" works.
@@ -148,15 +138,16 @@ Ordered by what I think they are worth.
 
 | Step | What you can do afterwards |
 |---|---|
-| **A. Hold** | pause time, see the waiting work, run it by click, deliver an event again, "as if" |
+| **A. Hold** ✓ | pause time, see the waiting work, run it by click, deliver an event again, "as if". **Built**, see [live.md](live.md) |
+| **A2. The model's tests on the real host** | pick a `test` of the model and watch the running product play it, held. No language change |
 | **B. People and systems** | Ada, Sam and a mocked payment service on one stage, one lane each |
-| **C. Scenarios** | record all of that, start from a state, replay on a fresh host, compare, mark a bug |
-| **D. Any product** | `AddTarolLens()` in Aspire, `tarol lens` without it, scenarios in CI. Workbook first |
+| **C. Scenarios** | record all of that as a `test` with the new words of the language, start from a state, replay on a fresh host, compare, mark a bug |
+| **D. Any product** | `AddTarolLens()` in Aspire, `tarol lens` without it, scenarios in CI. Workbook first, on PostgreSQL |
 | **E. Trouble and orders** | ideas 1 and 2 |
 | **F. Old against new** | idea 3, then the rest by demand |
 
-B comes before C because it changes what a step in a scenario file is: every step has somebody who does it. Added later, the format and
-all recorded files would change. D comes before the clever parts: a regression test helps only on a product people use.
+A2 is new and small, and gives every product scenarios at once. B comes before C because every step of a scenario has somebody who does it:
+added later, the words of the language and all recorded scenarios would change. D comes before the clever parts: a regression test helps only on a product people use.
 
 ## 11. What Tarol-Net has to offer
 
@@ -164,12 +155,12 @@ Beside the list in [live.md](live.md):
 
 | What | Why | Needed for |
 |---|---|---|
-| list the waiting outbox rows, future ones included | `Claim` and `Release` show only what is due; a timer for tomorrow is a bare count, and *to the next timer* needs its time | A |
-| hold and step all workers in one place, jobs too | stopping each hosted service from outside works, and breaks when one is renamed | A, D |
-| a clock that pauses, moves on and runs | each host wrote its own so far | A, D |
+| list the waiting outbox rows, future ones included | `Claim` and `Release` show only what is due. The lens works a timer's time out from its event instead, and reads the whole feed once for it | A works without |
+| hold and step all workers in one place, jobs and incoming messages too | the lens wraps `IOutbox` and `IEventFeed`. A product's store has more abilities, which Tarol finds with `is`; each has to be passed on by hand, and a new one would be lost silently | D |
+| a clock that pauses, moves on and runs | the probe has one now | D |
 | the change names its events | order by time isn't enough once two people act | B |
 
-These go into a development-only package, `Tarol.Lens`. A to C can start with the probe; D should wait for the package.
+These go into a development-only package, `Tarol.Lens`. A works with the probe, B and C can start with it; D should wait for the package.
 
 ## 12. Risks
 
@@ -181,7 +172,10 @@ These go into a development-only package, `Tarol.Lens`. A to C can start with th
 
 ## 13. For the owner to decide
 
-1. Lists keep running by default (proposed), or everything held?
-2. Scenarios in each product's repository under `scenarios/` (proposed), or in one place?
+Decided on 25 Dec 2026: lists keep running by default; everything of a product lives in that product's repository; as much as possible
+goes into the language.
+
+1. Is a `test` the scenario, with a few more words, as [language.md](language.md) proposes? The alternative is a construct of its own beside `test`.
+2. Step A2 next (proposed), or B?
 3. Is Workbook right as step D, or needed sooner? Then the package comes first.
 4. Which outside system should the demo mock? A payment service is proposed.
