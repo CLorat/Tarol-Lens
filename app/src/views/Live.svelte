@@ -46,7 +46,9 @@
             if (s.kind === 'read') { const i = g.items.get(s.ref!)!; for (const x of g.screensOf(i.name, i.ctx)) m.set(x, { values: {} }); } }
         return m; });
     const dress = (c: Card): Card => { const l = lit.get(c.id); if (!l) return c; return { ...c, rows: c.rows.map(r => r.id in l.values ? { ...r, note: l.values[r.id]!, tone: 'real' as const } : r.tone === 'rule' ? { ...r, tone: l.rule === r.id ? 'broken' as const : l.ok ? 'held' as const : r.tone } : r) }; };
-    $effect(() => { void picture; const c = canvas, at = mine.at(-1), from = at && (at.kind === 'list' || at.kind === 'read' ? mine.findLast(s => s.kind === 'event') : at.kind === 'event' ? mine.findLast(s => s.kind === 'command' || s.kind === 'react') : at.kind === 'react' ? mine.findLast(s => s.kind === 'event') : undefined), last = [at?.ref, from?.ref].filter(x => x !== undefined); if (c && last.length) setTimeout(() => { c.show(last); }, 30); });
+    $effect(() => { void picture; const c = canvas, at = mine.at(-1), from = at && (at.kind === 'list' || at.kind === 'read' ? mine.findLast(s => s.kind === 'event') : at.kind === 'event' ? mine.findLast(s => s.kind === 'command' || s.kind === 'react') : at.kind === 'react' ? mine.findLast(s => s.kind === 'event') : undefined), held = rest && at?.kind !== 'react' && at?.kind !== 'fire' ? [...waits].filter(id => mine.some(s => s.kind === 'event' && asOf?.waiting.some(w => w.id === s.m['id'] && g.items.get(id)!.name === w.reaction))) : [],
+        // at rest, the picture goes to what waits and to the event it waits for
+        last = held.length ? [held[0], mine.findLast(s => s.kind === 'event' && asOf?.waiting.some(w => w.id === s.m['id']))?.ref].filter(x => x !== undefined) : [at?.ref, from?.ref].filter(x => x !== undefined); if (c && last.length) setTimeout(() => { c.show(last); }, 30); });
     const frame = $derived.by(() => { if (!rec) return null; const next = all[shown], t = next ? next.s : Infinity; let f = rec.frames[0]?.[1] ?? null; for (const [s, d] of rec.frames) if (s <= t + 30) f = d; return f; });
     const verdict = $derived(shown === all.length && all.length ? compare(g, all, standIns) : null);
     const code = $derived(tab === 'model' ? modelTest(g, all.slice(0, shown)) : tab === 'browser' ? browserTest(all.slice(0, shown)) : '');
@@ -55,6 +57,7 @@
     // the tray keeps step with the picture; the clock and the switches show how it is
     const asOf = $derived.by(() => { const next = all[shown]; return (next ? stages.findLast(x => x.s < next.s) : undefined) ?? (next ? stages[0] : stages.at(-1)); }), current = $derived(mode === 'live' ? stages.at(-1) : asOf);
     const ask = (m: Record<string, unknown>) => { refused = ''; playing = true; void fetch('/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(m) }).then(r => r.json()).then((a: { ok: boolean; why?: string }) => { refused = a.ok ? '' : a.why ?? 'The host did not do that.'; }, () => { refused = 'The lens server does not answer.'; }); };
+    const rest = $derived(!all[shown] || (all[shown]!.kind === 'act' && all[shown]!.story !== now?.story));
     const waits = $derived.by(() => { const names = new Set(asOf?.waiting.map(w => w.reaction)); return new Set([...g.commands.keys()].filter(id => names.has(g.items.get(id)!.name))); });
     const event = $derived(mode === 'live' && now && (now.kind === 'event') ? now.m : null);
     const clear = () => { reader = blank(); shown = 0; tab = null; firing = null; refused = ''; refresh(); if (mode === 'live') void fetch('/log', { method: 'DELETE' }); };

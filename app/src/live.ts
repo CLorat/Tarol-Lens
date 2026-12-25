@@ -63,7 +63,7 @@ export class Reader {
             const q = this.asked.get(m['trace']), ref = this.route(m['method'], m['path']), story = this.traces.get(m['trace']) ?? this.acts.get(m['act']);
             if (story === undefined) return;
             if (m['status'] >= 400) {
-                if (m['method'] === 'GET') { this.put({ when: +m.at, kind: 'odd', ...(ref ? { ref } : {}), title: `${m['status']} ${ref ? this.g.items.get(ref)!.name : m['path']}`, sub: m['code'] ?? 'the page could not read it', story, m }); return; }
+                if (m['method'] === 'GET') { this.put({ when: +m.at, kind: 'odd', ...(ref ? { ref } : {}), title: `${m['status']} ${ref ? this.g.items.get(ref)!.name : m['path'].replace(/^\/api/, '').replace(/[0-9a-f-]{30,}/g, '…')}`, sub: m['code'] ?? 'the page could not read it', story, m }); return; }
                 const c = ref && this.g.commands.get(ref), code = String(m['code'] ?? m['status']), name = code.split('.').at(-1)!;
                 const guard = c && c.x.guards.find(x => x.error.name === name), err = c && c.c.errors.find(e => e.name === name);
                 this.put({ when: +m.at, kind: 'refused', ...(ref ? { ref } : {}), title: err?.labels['en'] ?? code, sub: guard ? `refused by “${spaced(guard.name)}”` : `refused: ${code}`, ...(guard ? { rule: `g:${guard.name}` } : {}), story, m });
