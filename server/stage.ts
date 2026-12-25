@@ -63,7 +63,7 @@ export class Stage {
     static tenant() { return randomUUID(); }
 
     private heard(m: any) {
-        if (m.t === 'answer') { this.waiting.get(m.id)?.({ ok: m.ok, ...(m.why ? { why: m.why } : {}) }); return; }
+        if (m.t === 'answer') { const end = this.waiting.get(Number(m.id)); if (typeof end === 'function') end({ ok: m.ok === true, ...(m.why ? { why: String(m.why) } : {}) }); return; }
         if (m.t === 'host') { this.host = m; return; }
         this.say(m); if (m.t === 'state' && this.probe) for (const f of this.connected.splice(0)) f();
     }

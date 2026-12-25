@@ -20,6 +20,16 @@ test('the command says what is wrong, and ends with 2 or 1', () => {
     }
 });
 
+test('a product runs on this machine, or not at all', () => {
+    const at = mkdtempSync(join(tmpdir(), 'lens-product-'));
+    try {
+        writeFileSync(join(at, 'tarol.json'), '{}');
+        for (const [url, says] of [['http://192.168.1.9:5000', 'has to be on this machine'], ['http://127.0.0.1.example.com', 'has to be on this machine'], ['5000', 'has to be an address']]) {
+            writeFileSync(join(at, 'tarol-lens.json'), JSON.stringify({ host: { url } })); const r = lens('test', at); assert.equal(r.code, 1); assert.ok(r.text.includes(says!), r.text);
+        }
+    } finally { rmSync(at, { recursive: true, force: true }); }
+});
+
 test('a release whose version, notes or build do not fit is stopped', () => {
     const at = mkdtempSync(join(tmpdir(), 'lens-release-')), release = (...args: string[]) => run(join(at, 'eng/release.mjs'), args);
     try {

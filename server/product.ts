@@ -13,13 +13,18 @@ export interface Part { run?: string; url: string; env?: Record<string, string> 
 export interface LensConfig { product?: string; title?: string; host?: Part; page?: Part & { open?: string; as?: string }; start?: unknown }
 export interface Product { key: string; title: string; folder: string; model: string; config: LensConfig }
 export class ProductProblem extends Error {}
+const here = /^(127\.0\.0\.1|localhost|\[::1\]|[a-z0-9-]+\.localhost)$/;
 const json = (path: string) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw new ProductProblem(`${path}: ${(e as Error).message}`); } };
 
 export function productIn(at: string): Product {
     const folder = resolve(at), own = join(folder, 'tarol-lens.json'), config: LensConfig = existsSync(own) ? json(own) : {}, model = resolve(folder, config.product ?? '.'), file = join(model, 'tarol.json');
     if (!existsSync(file)) throw new ProductProblem(`${folder} is no Tarol product: there is no ${config.product ? join(config.product, 'tarol.json') : 'tarol.json'}.`);
     const unknown = Object.keys(config).filter(k => !['$schema', 'product', 'title', 'host', 'page', 'start'].includes(k)); if (unknown.length) throw new ProductProblem(`${own}: unknown: ${unknown.join(', ')}`);
-    for (const part of ['host', 'page'] as const) if (config[part] && !URL.canParse(config[part].url)) throw new ProductProblem(`${own}: ${part}.url has to be an address like http://127.0.0.1:5000`);
+    for (const part of ['host', 'page'] as const) if (config[part]) {
+        if (!URL.canParse(config[part].url)) throw new ProductProblem(`${own}: ${part}.url has to be an address like http://127.0.0.1:5000`);
+        // the lens signs people in there with its key: that stays on this machine
+        if (!here.test(new URL(config[part].url).hostname)) throw new ProductProblem(`${own}: ${part}.url has to be on this machine (127.0.0.1 or localhost), not ${new URL(config[part].url).hostname}`);
+    }
     const title = config.title ?? basename(model);
     return { key: title.toLowerCase().replace(/[^a-z0-9]/g, '') || 'product', title, folder, model: join(model, (json(file) as { model?: string }).model ?? 'model'), config };
 }
