@@ -74,8 +74,4 @@ The probe reads around these gaps; a tool people rely on should not.
 
 ## Next steps
 
-1. The activities' missing facts in Tarol-Net (the first three rows); they help every trace viewer, not only this one.
-2. `tarol lens`: one command that starts the lens for any Tarol product, reading its `tarol.json`.
-3. A second product on the stage, with PostgreSQL.
-4. In CI: a failed browser test keeps its log, and the lens opens it, so a failure is watched instead of read.
-5. Several people: one lane each.
+In [plan.md](plan.md).
