@@ -2,7 +2,7 @@
 // the product goes through its webhooks, signed as the real one signs it. The product can't tell the difference.
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { Stage } from './stage.ts';
+import { asText, type Stage } from './stage.ts';
 
 export interface AnswerConfig { status?: number; body?: unknown }
 export interface SendConfig { webhook: string; type: string; version?: string | number; data?: unknown }
@@ -53,7 +53,7 @@ export class Systems {
         return Object.fromEntries(Object.entries(this.config).flatMap(([name, s]) => [...(s.address ? [[s.address, `http://127.0.0.1:${this.port}/${name}`]] : []), ...(s.secret ? [[s.secret, this.secrets.get(name)!]] : [])]));
     }
     async listen(port: number) {
-        const s = createServer((q, r) => { this.on(q, r).catch((e: Error) => { if (!r.headersSent) r.writeHead(500); r.end(e.message); }); });
+        const s = createServer((q, r) => { this.on(q, r).catch((e: Error) => { if (!r.headersSent) r.writeHead(500, asText); r.end(e.message); }); });
         this.port = await new Promise<number>((ok, no) => { s.on('error', no).listen(port, '127.0.0.1', () => { ok((s.address() as { port: number }).port); }); }); this.server = s;
     }
     close() { this.server?.close(); this.server?.closeAllConnections(); }
@@ -67,7 +67,7 @@ export class Systems {
         const b: Buffer[] = []; for await (const d of q) b.push(d as Buffer); const text = Buffer.concat(b).toString();
         // only programs on this machine ask here, never a page of another site
         if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(q.headers.host ?? '') || q.headers['sec-fetch-site']) { r.writeHead(421).end(); return; }
-        const [, system = '', ...rest] = new URL(q.url!, 'http://x').pathname.split('/'), path = `/${rest.join('/')}`, s = this.config[system]; if (!s) { r.writeHead(404).end(`The lens plays no system ${system}.`); return; }
+        const [, system = '', ...rest] = new URL(q.url!, 'http://x').pathname.split('/'), path = `/${rest.join('/')}`, s = this.config[system]; if (!s) { r.writeHead(404, asText).end(`The lens plays no system ${system}.`); return; }
         const route = Object.keys(s.receives ?? {}).find(k => { const [m, p] = k.split(' ') as [string, string]; return m === q.method && new RegExp(`^${p.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w+\}/g, '[^/]+')}$`).test(path); }), known = route ? s.receives![route]! : undefined;
         let body: unknown; try { body = text ? JSON.parse(text) : null; } catch { body = text; }
         const trace = String(q.headers['traceparent'] ?? '').split('-')[1], n = ++this.n, c: Call = { n, system, what: known?.title ?? `${q.method} ${path}`, method: q.method!, path, body, answers: Object.keys(known?.answers ?? {}), waits: !!known };

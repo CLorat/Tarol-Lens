@@ -26,6 +26,8 @@ export interface StageOptions {
 }
 const here = '127.0.0.1', header = 'tarol-lens-person', local = new RegExp(`^(127\\.0\\.0\\.1|localhost|\\[::1\\]|([a-z0-9-]+\\.)?${domain.replaceAll('.', '\\.')})(:\\d+)?$`);
 const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png' };
+/** What went wrong is told as text: it may repeat what was asked, and no browser is to read that as a page. */
+export const asText = { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' };
 const read = (q: IncomingMessage) => new Promise<string>((ok, no) => { const b: Buffer[] = []; q.on('data', (d: Buffer) => b.push(d)).on('end', () => { ok(Buffer.concat(b).toString()); }).on('error', no); });
 const lines = (r: ServerResponse) => { r.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); r.write(': lens\n\n'); };
 
@@ -80,7 +82,10 @@ export class Stage {
     private heard(m: any) {
         if (m.t === 'answer') { const end = this.waiting.get(Number(m.id)); if (typeof end === 'function') end({ ok: m.ok === true, ...(m.why ? { why: String(m.why) } : {}) }); return; }
         if (m.t === 'host') { this.host = m; return; }
-        if (m.t === 'calls') { this.causes.set(m.trace, m.reaction ? { reaction: m.reaction, event: m.event } : {}); if (this.causes.size > 500) this.causes.delete(this.causes.keys().next().value!); this.unexplained.get(m.trace)?.(); return; }
+        if (m.t === 'calls') {
+            const trace = String(m.trace), explained = this.unexplained.get(trace); this.causes.set(trace, m.reaction ? { reaction: m.reaction, event: m.event } : {}); if (this.causes.size > 500) this.causes.delete(this.causes.keys().next().value!);
+            if (typeof explained === 'function') explained(); return;
+        }
         this.say(m); if (m.t === 'state' && this.probe) for (const f of this.connected.splice(0)) f();
     }
     /** A page elsewhere can't use the lens: it can't send JSON without asking first, and a name that only resolves to this machine isn't answered. */
@@ -131,7 +136,7 @@ export class Stage {
     /** Listens; the port it got, when any was asked for. */
     async listen() {
         const serve = (port: number, on: (q: IncomingMessage, r: ServerResponse) => Promise<void>) => new Promise<number>((ok, no) => {
-            const s = createServer((q, r) => { on(q, r).catch((e: NodeJS.ErrnoException) => { if (!r.headersSent) r.writeHead(e.code === 'ENOENT' ? 404 : 500); r.end(e.code === 'ENOENT' ? 'Not here.' : e.message); }); });
+            const s = createServer((q, r) => { on(q, r).catch((e: NodeJS.ErrnoException) => { if (!r.headersSent) r.writeHead(e.code === 'ENOENT' ? 404 : 500, asText); r.end(e.code === 'ENOENT' ? 'Not here.' : e.message); }); });
             s.on('error', no).listen(port, here, () => { this.servers.push(s); ok((s.address() as { port: number }).port); });
         });
         this.port = await serve(this.o.port, (q, r) => this.own(q, r));

@@ -53,6 +53,8 @@ test('what goes wrong is said', async () => {
     n = now(); const stranger = new Systems(stage, config, url); await stranger.send('payments', 'Declined').then(a => assert.match(a.why!, /needs a call of the product/)); const asked = { payments: { ...config['payments']!, sends: { Paid: { webhook: 'payments', type: 'payment.succeeded', version: 1, data: {} } } } }; await new Systems(stage, asked, url).send('payments', 'Paid'); assert.equal(since(n, 'sent')?.['status'], 401);
     assert.match((await new Systems(stage, { bank: { sends: { Moved: { webhook: 'bank', type: 'moved' } } } }, url).send('bank', 'Moved')).why!, /no webhook “bank”/);
     assert.equal((await fetch(outside.env['Payments__Url']! + '/payments', { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' }, body: '{}' })).status, 421, 'a page of another site is not answered');
+    // what is told may repeat what was asked: a browser gets it as text, never as a page
+    const odd = await fetch(new URL('/<b>bank', outside.env['Payments__Url'])); assert.equal(odd.status, 404); assert.match(odd.headers.get('content-type') ?? '', /^text\/plain/); assert.equal(odd.headers.get('x-content-type-options'), 'nosniff');
 });
 test('while a test plays the system answers at once, and what a left test asked is dropped', async () => {
     stage.playing = true; const e = await invoiced(), n = now(), call = await collect(e); await until('the answer', () => since(n, 'reply', m => m['answer'] === 'Accepted')); stage.playing = false; assert.equal(outside.missing, undefined);
