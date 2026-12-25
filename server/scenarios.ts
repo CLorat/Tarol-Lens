@@ -1,6 +1,6 @@
 // A scenario is a test of the model: what was recorded, and corrected by hand, goes into the product's own model folder, where its other tests are.
 // It is checked before it is written, it brings nothing but a test and its people, and it never replaces a file that says something else.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { loadTexts, type ModelIR } from '../../Tarol-Language/packages/language/src/index.ts';
 
@@ -45,8 +45,14 @@ export class Scenarios {
     /** Writes it. `was`: what the caller saved there before, which it may replace. */
     async save(context: string, text: string, was?: string): Promise<Checked> {
         const { path, whole, ...c } = await this.look(context, text); if (!c.ok) return c;
-        const at = this.place(path!), there = existsSync(at) ? readFileSync(at, 'utf8') : undefined;
-        if (there !== undefined && there !== whole && there !== (was === undefined ? undefined : `context ${context}\n\n${was.trim()}\n`)) return { ...c, ok: false, why: `${c.file} is there already and says something else. Give this test another name.` };
-        mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, whole); return c;
+        const at = this.place(path!); mkdirSync(dirname(at), { recursive: true });
+        // a new file, or none: an editor may save one of that name at this very moment
+        try { writeFileSync(at, whole, { flag: 'wx' }); return c; } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; }
+        const f = openSync(at, 'r+');
+        try {
+            const there = readFileSync(f, 'utf8'); if (there === whole) return c;
+            if (was === undefined || there !== `context ${context}\n\n${was.trim()}\n`) return { ...c, ok: false, why: `${c.file} is there already and says something else. Give this test another name.` };
+            ftruncateSync(f); writeSync(f, whole, 0); return c;
+        } finally { closeSync(f); }
     }
 }

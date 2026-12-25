@@ -22,6 +22,10 @@ test('a test is written beside the others, is part of the model, and may be corr
     assert.equal((await s.save('Rentals', text('ReturnedByHand', 9), text('ReturnedByHand'))).ok, true); assert.match(readFileSync(join(at, saved.file!), 'utf8'), /amountDue <- 9/);
     const no = await s.save('Rentals', text('ReturnedByHand', 7), text('ReturnedByHand')); assert.equal(no.ok, false); assert.match(no.why!, /returned-by-hand\.tarol is there already and says something else/); assert.match(readFileSync(join(at, saved.file!), 'utf8'), /amountDue <- 9/, 'and it still says it');
 });
+test('a file that appears while the text is still being checked stays as it is', async () => {
+    const file = join(model, 'scenarios/just-now.tarol'), saving = s.save('Rentals', text('JustNow')); writeFileSync(file, 'context Rentals\n\n// somebody else\n');
+    const r = await saving; assert.equal(r.ok, false); assert.match(r.why!, /just-now\.tarol is there already/); assert.equal(readFileSync(file, 'utf8'), 'context Rentals\n\n// somebody else\n'); rmSync(file);
+});
 test('what is wrong is said with its line, and nothing is written', async () => {
     for (const [t, line, says] of [[text('Wrong').replace('amountDue', 'amountDew'), 1, /amountDew/], [text('Wrong').replace('ReturnBike', 'ReturnBikes'), 4, /ReturnBikes/], [`\n\n${text('Wrong').replace('ReturnBike', 'ReturnBikes')}`, 6, /ReturnBikes/], [text('Wrong').replace('{\n', ''), undefined, /./]] as const) {
         const r = await s.save('Rentals', t); assert.equal(r.ok, false); assert.ok(r.wrong.some(w => says.test(w.message) && (line === undefined || w.line === line)), JSON.stringify(r));
