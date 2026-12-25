@@ -27,6 +27,10 @@ test('a product runs on this machine, or not at all', () => {
         for (const [url, says] of [['http://192.168.1.9:5000', 'has to be on this machine'], ['http://127.0.0.1.example.com', 'has to be on this machine'], ['5000', 'has to be an address']]) {
             writeFileSync(join(at, 'tarol-lens.json'), JSON.stringify({ host: { url } })); const r = lens('test', at); assert.equal(r.code, 1); assert.ok(r.text.includes(says!), r.text);
         }
+        // who is on the stage, and what is played outside: a mistake there is said before anything starts
+        for (const [more, says] of [[{ people: { sam: 'staff' } }, 'people.sam is a list of roles'], [{ peple: {} }, 'unknown: peple'], [{ systems: { payments: {} } }, 'systems.payments neither receives nor sends'], [{}, 'there is no such folder']] as const) {
+            writeFileSync(join(at, 'tarol-lens.json'), JSON.stringify({ host: { url: 'http://127.0.0.1:5000' }, ...more })); const r = lens('test', at); assert.equal(r.code, 1, r.text); assert.ok(r.text.includes(says), r.text); assert.ok(!/\n\s+at /.test(r.text), r.text);
+        }
     } finally { rmSync(at, { recursive: true, force: true }); }
 });
 

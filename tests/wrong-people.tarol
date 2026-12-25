@@ -1,0 +1,33 @@
+context Rentals
+
+// As wrong.tarol, with the words of the language after 0.8.0-beta.8: what waits, what is run alone, and who may.
+
+test NothingWaits {
+  given StartRental { bike <- "B-1" } by rita at 2026-11-02T10:00
+  then waits IssueInvoice
+}
+test ATimerIsNotDueYet {
+  given StartRental { bike <- "B-1" } by rita at 2026-11-02T10:00
+  then waits MarkRentalOverdue
+}
+test NothingToRun {
+  given StartRental { bike <- "B-1" } by rita at 2026-11-02T10:00
+  then runs IssueInvoice
+}
+test RunsTheOther {
+  given StartRental { bike <- "B-1" } by rita at 2026-11-02T10:00 -> ride
+  given ReturnBike on ride by rita at 2026-11-02T12:00
+  then runs IssueInvoice
+  then emits MarkedOverdue
+}
+test SomebodyMayNot {
+  given StartRental { bike <- "B-1" } by rita at 2026-11-02T10:00 -> ride
+  given ReturnBike on ride by rolf at 2026-11-02T12:00
+}
+test NoRoleAllowsIt {
+  given StartRental { bike <- "B-1" } by rita at 2026-11-02T10:00 -> ride
+  given ReturnBike on ride by rita at 2026-11-02T12:00
+  given IssueInvoice { rental <- ride  amount <- 6 } by staff -> invoice
+  when SettleInvoice on invoice by rita
+  then ok
+}
