@@ -1,0 +1,16 @@
+context Rentals
+
+/// Recorded from the running product.
+test Recorded {
+  given StartRental { bike <- "B-12" } by ada at 2026-12-25T15:27 -> rental
+  then emits Started { rider <- "ada"  bike <- "B-12" }
+  when ReturnBike on rental by ada at 2026-12-25T15:27
+  then error ReturnTooEarly
+  later 25 h
+  then emits MarkedOverdue { fee <- 50 }
+  given ReturnBike on rental by ada at 2026-12-26T16:28
+  then emits Returned { amountDue <- 99 }
+  then emits RodeLong
+  then reactions
+  then emits Issued { rental <- rental  amount <- 99 }
+}
