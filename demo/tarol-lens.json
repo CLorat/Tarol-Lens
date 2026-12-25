@@ -1,0 +1,12 @@
+{
+  "product": "../../Tarol-Language/examples/rentals",
+  "title": "Rentals",
+  "host": { "url": "http://127.0.0.1:5090", "run": "dotnet run --project Rentals.Live --no-launch-profile -v q -- --Logging:LogLevel:Default=Warning" },
+  "page": {
+    "url": "http://127.0.0.1:5174",
+    "run": "npm --prefix rentals-ui run --silent preview -- --host 127.0.0.1",
+    "open": "/?as=ada:rider#/rentals",
+    "as": "/?as={user}:{roles}#{screen}"
+  },
+  "start": { "flow": "cmd:Rentals.StartRental", "life": "agg:Rentals.Rental", "trace": "field:Rentals.Rental.note", "test": "Rentals.TheWorkshopLeadTakesOverAfterTwoDays" }
+}

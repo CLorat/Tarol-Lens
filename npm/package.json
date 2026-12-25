@@ -1,0 +1,13 @@
+{
+  "name": "@clorat/tarol-lens",
+  "version": "0.8.0-beta.8",
+  "description": "See a running Tarol product beside its model, hold its time and workers, and play the model's tests on it (the tarol-lens command)",
+  "license": "AGPL-3.0-only",
+  "repository": { "type": "git", "url": "git+https://github.com/CLorat/tarol-lens.git", "directory": "npm" },
+  "homepage": "https://github.com/CLorat/tarol-lens",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "tarol-lens": "dist/tarol-lens.js" },
+  "files": ["dist", "skills", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt", "README.md"],
+  "publishConfig": { "registry": "https://npm.pkg.github.com" }
+}

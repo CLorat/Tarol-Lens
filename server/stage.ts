@@ -1,0 +1,121 @@
+// The stage: the lens' own pages, the product through a proxy that puts the agent into its page, one log of what the browser and
+// the host said, sent on as it comes, and one line to the host's probe for what the lens asks of it. On this machine only.
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+
+export interface Message { n: number; s: number; t: string; [k: string]: any }
+export interface Answer { ok: boolean; why?: string }
+/** Somebody the lens signs in: whom, with which roles, in which tenant. */
+export interface Person { user: string; roles: string[]; tenant: string }
+export interface StageOptions {
+    /** Where the lens listens; its proxy of the product's page one port further. 0: any free port. */
+    port: number;
+    /** The viewer's built pages, and the script for the product's page. */
+    pages: string; agent: string;
+    /** The product's page, when it has one. */
+    page?: URL;
+    /** Files the viewer reads that are made on the way: data/<product>.json. */
+    data?: Map<string, string>;
+    /** What else the viewer may ask for (playing tests). */
+    routes?: (path: string, body: any) => Promise<unknown> | undefined;
+}
+const here = '127.0.0.1', header = 'tarol-lens-person';
+const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png' };
+const read = (q: IncomingMessage) => new Promise<string>((ok, no) => { const b: Buffer[] = []; q.on('data', (d: Buffer) => b.push(d)).on('end', () => { ok(Buffer.concat(b).toString()); }).on('error', no); });
+const lines = (r: ServerResponse) => { r.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); r.write(': lens\n\n'); };
+
+export class Stage {
+    readonly log: Message[] = [];
+    /** What the host said last about its clock and what waits. */
+    state: Message | undefined;
+    /** Where the host put the model's routes and the findings. */
+    host: { routes: string[]; findings: string | null } | undefined;
+    /** While many tests play, only their results are told: the pages keep what they showed. */
+    quiet = false;
+    /** The person the product's page is signed in as while a test plays; otherwise the page's own sign-in counts. */
+    person: Person | undefined;
+    port = 0;
+    private n = 0; private asked = 0; private open = new Set<ServerResponse>(); private probe: ServerResponse | undefined; private waiting = new Map<number, (a: Answer) => void>(); private servers: Server[] = []; private connected: (() => void)[] = [];
+    /** Only this lens can name people: the host's probe hears the key from it, and nobody else does. */
+    private readonly key = randomBytes(32).toString('base64url');
+    constructor(private readonly o: StageOptions) {}
+
+    say(m: { t: string; [k: string]: unknown }) {
+        const x: Message = { n: ++this.n, s: Date.now(), ...m }; this.log.push(x); if (this.log.length > 20000) this.log.splice(0, 5000);
+        if (x.t === 'state') this.state = x;
+        if (!this.quiet || x.t === 'result' || x.t === 'problem') for (const r of this.open) r.write(`data: ${JSON.stringify(x)}\n\n`);
+        return x;
+    }
+    /** What the lens asks of the host. Everything recorded before the answer is in the log when it arrives. */
+    ask(m: Record<string, unknown>): Promise<Answer> {
+        return new Promise(ok => {
+            const probe = this.probe; if (!probe) { ok({ ok: false, why: 'No product with the probe is connected.' }); return; }
+            const id = ++this.asked, late = setTimeout(() => { end({ ok: false, why: 'The product did not answer within 30 seconds.' }); }, 30_000), end = (a: Answer) => { clearTimeout(late); this.waiting.delete(id); ok(a); };
+            this.waiting.set(id, end); probe.write(`data: ${JSON.stringify({ ...m, id })}\n\n`);
+        });
+    }
+    /** The header that signs somebody in at the host. */
+    signIn(p: Person) { return { [header]: Buffer.from(JSON.stringify({ ...p, key: this.key })).toString('base64') }; }
+    /** Resolves once a host with the probe has said how it is. */
+    ready() { return this.probe && this.state && this.host ? Promise.resolve() : new Promise<void>(ok => { this.connected.push(ok); }); }
+    static tenant() { return randomUUID(); }
+
+    private heard(m: any) {
+        if (m.t === 'answer') { this.waiting.get(m.id)?.({ ok: m.ok, ...(m.why ? { why: m.why } : {}) }); return; }
+        if (m.t === 'host') { this.host = m; return; }
+        this.say(m); if (m.t === 'state' && this.probe) for (const f of this.connected.splice(0)) f();
+    }
+    /** A page elsewhere can't use the lens: it can't send JSON without asking first, and a name that only resolves to this machine isn't answered. */
+    private mine(q: IncomingMessage, r: ServerResponse, json = false) {
+        const ok = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(q.headers.host ?? ''); if (!ok) { r.writeHead(421).end(); return false; }
+        if (json && !(q.headers['content-type'] ?? '').startsWith('application/json')) { r.writeHead(415).end(); return false; }
+        return true;
+    }
+
+    private async own(q: IncomingMessage, r: ServerResponse) {
+        const path = new URL(q.url!, 'http://x').pathname, post = q.method === 'POST', answer = (x: unknown) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(x)); };
+        if (!this.mine(q, r, post)) return;
+        if (path === '/probe' && post) { for (const m of JSON.parse(await read(q))) this.heard(m); r.end(); return; }
+        if (path === '/control') {
+            this.probe?.end(); this.probe = r; lines(r); q.on('close', () => { if (this.probe === r) this.probe = undefined; }); void this.ask({ what: 'key', key: this.key }); return;
+        }
+        if (path === '/log') { if (q.method === 'DELETE') { this.log.splice(0); if (this.state) this.say(this.state); } answer(this.log); return; }
+        if (path === '/ask' && post) {
+            // what was asked is part of what happened, so it is logged before the host answers
+            const m = JSON.parse(await read(q)); this.say({ at: Date.now(), ...m, t: 'lens' }); const a = await this.ask(m); if (!a.ok) this.say({ t: 'refusal', at: Date.now(), what: m.what, why: a.why }); answer(a); return;
+        }
+        if (path === '/stream') { lines(r); if (this.state) r.write(`data: ${JSON.stringify({ ...this.state, n: this.n, s: Date.now() })}\n\n`); this.open.add(r); q.on('close', () => this.open.delete(r)); return; }
+        const more = post ? this.o.routes?.(path, JSON.parse(await read(q) || '{}')) : undefined; if (more) { answer(await more); return; }
+        const made = this.o.data?.get(decodeURIComponent(path)); if (made !== undefined) { r.setHeader('content-type', 'application/json'); r.end(made); return; }
+        const file = normalize(join(this.o.pages, path === '/' ? 'index.html' : decodeURIComponent(path))); if (!file.startsWith(this.o.pages)) { r.writeHead(404).end(); return; }
+        const b = await readFile(file); r.setHeader('content-type', types[extname(file)] ?? 'application/octet-stream'); r.end(b);
+    }
+
+    private async product(page: URL, q: IncomingMessage, r: ServerResponse) {
+        if (!this.mine(q, r)) return;
+        if (q.url === '/__lens/agent.js') { r.setHeader('content-type', 'text/javascript'); r.end(await readFile(this.o.agent)); return; }
+        if (q.url === '/__lens/ui') { try { this.say(JSON.parse(await read(q))); } catch { /* not ours */ } r.writeHead(204).end(); return; }
+        // a page never names a person itself: the header is only ever the lens' own
+        const { [header]: _, ...sent } = q.headers, headers = { ...sent, host: page.host, 'accept-encoding': 'identity', ...(this.person ? this.signIn(this.person) : {}) };
+        const up = request({ host: page.hostname, port: page.port, path: q.url, method: q.method, headers }, a => {
+            const h = { ...a.headers }; delete h['x-frame-options']; delete h['content-security-policy'];
+            if (!(h['content-type'] ?? '').includes('text/html')) { r.writeHead(a.statusCode!, h); a.pipe(r); return; }
+            const b: Buffer[] = []; a.on('data', (d: Buffer) => b.push(d)).on('end', () => { delete h['content-length']; delete h.etag; r.writeHead(a.statusCode!, h); r.end(Buffer.concat(b).toString().replace(/<head>/i, '<head><script src="/__lens/agent.js"></script>')); });
+        });
+        up.on('error', () => { if (!r.headersSent) r.writeHead(502); r.end('The product does not answer.'); }); q.pipe(up);
+    }
+
+    /** Listens; the port it got, when any was asked for. */
+    async listen() {
+        const serve = (port: number, on: (q: IncomingMessage, r: ServerResponse) => Promise<void>) => new Promise<number>((ok, no) => {
+            const s = createServer((q, r) => { on(q, r).catch((e: NodeJS.ErrnoException) => { if (!r.headersSent) r.writeHead(e.code === 'ENOENT' ? 404 : 500); r.end(e.code === 'ENOENT' ? 'Not here.' : e.message); }); });
+            s.on('error', no).listen(port, here, () => { this.servers.push(s); ok((s.address() as { port: number }).port); });
+        });
+        this.port = await serve(this.o.port, (q, r) => this.own(q, r));
+        const page = this.o.page; if (page) await serve(this.port + 1, (q, r) => this.product(page, q, r));
+        return this.port;
+    }
+    close() { this.probe?.end(); for (const r of this.open) r.end(); for (const s of this.servers) { s.close(); s.closeAllConnections(); } }
+}

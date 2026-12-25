@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "es2024", "lib": ["es2024", "dom", "dom.iterable"], "module": "esnext", "moduleResolution": "bundler", "types": ["node"], "noEmit": true,
+    // the options of Tarol-Language, whose sources are checked along with these
+    "strict": true, "noImplicitOverride": true,
+    "allowImportingTsExtensions": true, "skipLibCheck": true, "typeRoots": ["node_modules/@types"]
+  },
+  "include": ["server/**/*.ts", "app/src/**/*.ts", "tests/**/*.ts"]
+}

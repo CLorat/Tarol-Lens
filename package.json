@@ -1,0 +1,22 @@
+{
+  "name": "tarol-lens-repository",
+  "version": "0.8.0-beta.8",
+  "private": true,
+  "description": "Tarol Lens: the viewer, the stage and the player (npm), and the probe inside the host (NuGet)",
+  "license": "AGPL-3.0-only",
+  "repository": { "type": "git", "url": "git+https://github.com/CLorat/tarol-lens.git" },
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "node eng/pack.mjs",
+    "test": "node eng/test.mjs --test-reporter=spec",
+    "test:browser": "playwright test --trace off"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "0.28.2",
+    "playwright": "1.63.0",
+    "typescript": "~5.9.3"
+  }
+}
