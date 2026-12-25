@@ -1,6 +1,10 @@
 using System.Runtime.CompilerServices;
+using Tarol.Kernel;
 using Tarol.Options;
 using Tarol.Persistence;
+using Tarol.Primitives;
+using Tarol.Results;
+using Tarol.StronglyTypedId;
 
 namespace Tarol.Lens;
 
@@ -30,11 +34,14 @@ class HeldOutbox(IOutbox inner, Stage stage) : IOutbox
         try
         {
             var rows = await inner.Claim(1000, TimeSpan.FromMinutes(1), cancellationToken);
-            foreach (var row in rows) await inner.Release(row, CancellationToken.None);
+            await HandBack(rows);
             return rows;
         }
         finally { _one.Release(); }
     }
+
+    /// <summary>Not counted as an attempt. A few at a time: a database that has seen many tests has many rows that wait.</summary>
+    Task HandBack(IReadOnlyList<OutboxRow> rows) => Parallel.ForEachAsync(rows, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (row, _) => await inner.Release(row, CancellationToken.None));
 
     public async Task<IReadOnlyList<OutboxRow>> Claim(int max, TimeSpan lease, CancellationToken cancellationToken)
     {
@@ -43,10 +50,9 @@ class HeldOutbox(IOutbox inner, Stage stage) : IOutbox
         await _one.WaitAsync(cancellationToken);                       // one look at a time: the others would find the rows gone
         try
         {
-            var mine = new List<OutboxRow>();
-            foreach (var row in await inner.Claim(1000, lease, cancellationToken))
-                if (mine.Count < max && stage.MayRun(row)) mine.Add(row);
-                else await inner.Release(row, CancellationToken.None);  // not counted as an attempt
+            var (mine, others) = (new List<OutboxRow>(), new List<OutboxRow>());
+            foreach (var row in await inner.Claim(1000, lease, cancellationToken)) (mine.Count < max && stage.MayRun(row) ? mine : others).Add(row);
+            await HandBack(others);
             return stage.Started(mine);
         }
         finally { _one.Release(); }
@@ -104,4 +110,39 @@ class HeldFeed(IEventFeed inner, Stage stage) : IEventFeed
             yield return e;
         }
     }
+}
+
+/// <summary>
+/// The host's store, which tells the lens where each commit stands in the feed. PostgreSQL shows a commit there only when no older
+/// transaction is open any more, so "it is committed" doesn't mean "it can be read": who wants to see it has to wait for its position.
+/// </summary>
+class HeardStore(IAggregateStore inner, Stage stage) : IAggregateStore
+{
+    /// <summary>Tarol asks its store for past versions (messages) and for the ids of a type (jobs): the heard one can do what the store can.</summary>
+    public static IAggregateStore Of(IAggregateStore inner, Stage stage)
+    {
+        switch (inner is IAggregateHistory, inner is IStreamIds)
+        {
+            case (true, true): return new Full(inner, (IAggregateHistory)inner, (IStreamIds)inner, stage);
+            case (false, false): return new HeardStore(inner, stage);
+            default: stage.Problem($"{inner.GetType().Name} is a store of its own kind: the lens may show what it commits a moment late."); return inner;
+        }
+    }
+
+    sealed class Full(IAggregateStore inner, IAggregateHistory history, IStreamIds ids, Stage stage) : HeardStore(inner, stage), IAggregateHistory, IStreamIds
+    {
+        public ValueTask<Option<T>> LoadAt<T>(Id<T> id, long version, OperationContext context, CancellationToken cancellationToken) where T : AggregateRoot<T>, IAggregateRoot<T> => history.LoadAt(id, version, context, cancellationToken);
+        public ValueTask<IReadOnlyList<Guid>> StreamIds(string streamType, CancellationToken cancellationToken) => ids.StreamIds(streamType, cancellationToken);
+    }
+
+    public async ValueTask<Result<GlobalPosition>> Append<T>(T aggregate, long expectedVersion, OperationContext context, Option<IdempotencyKey> key, CancellationToken cancellationToken) where T : AggregateRoot<T>, IAggregateRoot<T>
+    {
+        var result = await inner.Append(aggregate, expectedVersion, context, key, cancellationToken);
+        if (result.TryGetValue(out GlobalPosition position)) stage.Committed(position);
+        return result;
+    }
+
+    public ValueTask<Option<T>> Load<T>(Id<T> id, OperationContext context, CancellationToken cancellationToken) where T : AggregateRoot<T>, IAggregateRoot<T> => inner.Load(id, context, cancellationToken);
+    public ValueTask<Option<Id<T>>> Find<T>(string lookup, string key, OperationContext context, CancellationToken cancellationToken) where T : AggregateRoot<T>, IAggregateRoot<T> => inner.Find<T>(lookup, key, context, cancellationToken);
+    public ValueTask<Option<StoredOutcome>> Seen(IdempotencyKey key, CancellationToken cancellationToken) => inner.Seen(key, cancellationToken);
 }

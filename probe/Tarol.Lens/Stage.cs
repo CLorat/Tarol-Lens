@@ -83,7 +83,10 @@ sealed class Stage
         services.AddSingleton<TimeProvider>(_clock);
         // leases, backoffs and polling stay on the machine's clock, or a paused host would never retry
         services.TryAddSingleton(new InfrastructureClock(TimeProvider.System));
+        // a store without a signal has its lists look every 100 ms, and a test waits for each of them; one with a signal keeps its own
+        services.TryAddSingleton<Tarol.Queries.IFeedSignal>(_wake);
         Decorate<IOutbox>(services, o => HeldOutbox.Of(o, this));
+        Decorate<IAggregateStore>(services, s => HeardStore.Of(s, this));
         Decorate<IEventFeed>(services, f => HeldFeed.Of(f, this));
         // a host without the ASP.NET Core framework doesn't have the types People needs
         if (services.Any(d => d.ServiceType.FullName == "Tarol.Changes.AspNetCore.ChangeEndpointOptions")) _people.Wrap(services);
@@ -140,8 +143,30 @@ sealed class Stage
         }
     }
 
-    void Problem(string what) => _out.Writer.TryWrite(new { t = "problem", what });
+    public void Problem(string what) => _out.Writer.TryWrite(new { t = "problem", what });
     void Changed() => _out.Writer.TryWrite(null);
+
+    /// <summary>Wakes the lists when a change has committed.</summary>
+    sealed class Wake : Tarol.Queries.IFeedSignal
+    {
+        static readonly TimeSpan Usual = TimeSpan.FromMilliseconds(100);
+        TaskCompletionSource _next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Once() => Interlocked.Exchange(ref _next, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+        /// <summary>More than once: a list that is just between its look and its wait misses the first.</summary>
+        public async void Now()
+        {
+            foreach (var ms in (int[])[0, 5, 20]) { await Task.Delay(ms); Once(); }
+        }
+        /// <summary>Never longer than a list waits without a signal: with one, Tarol looks only once a second by itself.</summary>
+        public async ValueTask Wait(TimeSpan max, CancellationToken cancellationToken)
+            => await Task.WhenAny(Volatile.Read(ref _next).Task, Task.Delay(max < Usual ? max : Usual, cancellationToken));
+    }
+    readonly Wake _wake = new();
+
+    /// <summary>The newest commit of this host; the feed shows it now or in a moment (<see cref="HeardStore"/>).</summary>
+    GlobalPosition _committed;
+    public void Committed(GlobalPosition position) { lock (_gate) if (position > _committed) _committed = position; _wake.Now(); }
+    bool Behind { get { lock (_gate) return _seen < _committed; } }
 
     public void Heard(Activity a) => _out.Writer.TryWrite(new
     {
@@ -194,7 +219,11 @@ sealed class Stage
             var batch = new List<object>();
             for (var m = first; ; ) { if (m is not null) batch.Add(m); if (!_out.Reader.TryRead(out m)) break; }
             // an activity ends after its commit, so its events are readable now: they go before it
-            batch.InsertRange(0, await Recorded());
+            var asked = batch.OfType<Answer>().ToArray();
+            batch.InsertRange(0, await Recorded(wait: asked.Length > 0));
+            if (Behind)
+                if (asked.Length == 0) SoonAgain();
+                else batch = [.. batch.Select(m => m is Answer { why: null } a ? a with { ok = false, why = "The feed hasn't shown the last commit for 10 seconds: some transaction in the database is still open." } : m)];
             var state = await State(); var text = JsonSerializer.Serialize(state, Json);
             if (text != _told) { _told = text; batch.Add(state); }
             if (batch.Count == 0) continue;
@@ -202,9 +231,18 @@ sealed class Stage
         }
     }
 
-    /// <summary>The events recorded since the last look, for the lens; what they set off is noted as waiting.</summary>
-    async Task<List<object>> Recorded()
+    async void SoonAgain() { await Task.Delay(20); Changed(); }
+
+    /// <summary>What the lens asked for is done, or why not.</summary>
+    sealed record Answer(string t, int id, bool ok, string? why);
+
+    /// <summary>
+    /// The events recorded since the last look, for the lens; what they set off is noted as waiting. With <paramref name="wait"/> all
+    /// of them that this host has committed.
+    /// </summary>
+    async Task<List<object>> Recorded(bool wait)
     {
+        var until = TimeProvider.System.GetUtcNow().AddSeconds(10);
         var list = new List<object>();
         if (_feed is null) return list;
         if (!_caughtUp) await History();
@@ -213,10 +251,11 @@ sealed class Stage
             more = false;
             await foreach (var p in _feed.ReadAll(_seen, 500, CancellationToken.None))
             {
-                (more, _seen) = (true, p.Position);
-                lock (_gate) { _events[p.Event.EventId] = p; foreach (var w in SetOff(p)) if (!_ended.Contains(w.Key)) _waiting.Add(w); }
+                more = true;
+                lock (_gate) { _seen = p.Position; _events[p.Event.EventId] = p; foreach (var w in SetOff(p)) if (!_ended.Contains(w.Key)) _waiting.Add(w); }
                 list.Add(Told(p, "event"));
             }
+            if (!more && wait && Behind && TimeProvider.System.GetUtcNow() < until) { more = true; await Task.Delay(3); }
         }
         return list;
     }
@@ -260,11 +299,14 @@ sealed class Stage
             lock (_gate)
             {
                 var key = (row.Event.Event.EventId, row.Reaction);
-                if (_waiting.Exists(w => w.Key == key)) continue;
+                // an event the feed hasn't shown yet brings its work itself, in a moment: listed twice, one of them would wait forever
+                if (row.Event.Position > _seen || _waiting.Exists(w => w.Key == key)) continue;
                 _ended.Remove(key); _events[key.EventId] = row.Event;
                 _waiting.Add(new Work { Event = row.Event, Reaction = row.Reaction, Timer = _rows!.IsScheduled(row.Reaction), DueAt = row.DueAt ?? row.Event.Event.RecordedAt });
             }
     }
+
+    (long Pending, DateTimeOffset At) _looked;
 
     static string? TenantOf(PositionedEvent p) => p.Event.Context.Tenant.Match<string?>(static t => t.ToString(), static () => null);
 
@@ -286,7 +328,9 @@ sealed class Stage
     {
         var pending = _outbox is null ? 0 : await _outbox.Pending(CancellationToken.None);
         bool more; lock (_gate) more = pending > _waiting.Count;
-        if (more) await Adopt();
+        // some rows can't be claimed yet (they wait behind another): the same number again is no reason to look again at once
+        var real = TimeProvider.System.GetUtcNow();
+        if (more && (pending != _looked.Pending || real - _looked.At > TimeSpan.FromSeconds(1))) { _looked = (pending, real); await Adopt(); }
         lock (_gate)
         {
             var now = _clock.GetUtcNow(); var lines = new HashSet<(string, Guid, string)>();
@@ -322,7 +366,7 @@ sealed class Stage
             var ask = JsonDocument.Parse(line.AsMemory(6)).RootElement; var id = ask.GetProperty("id").GetInt32();
             string? why;
             try { why = await Do(ask); } catch (Exception e) { why = $"{e.GetType().Name}: {e.Message}"; }
-            _out.Writer.TryWrite(new { t = "answer", id, ok = why is null, why });
+            _out.Writer.TryWrite(new Answer("answer", id, why is null, why));
         }
     }
 
@@ -379,7 +423,9 @@ sealed class Stage
     async Task<string?> ListsFollow()
     {
         if (ListsEnd is not null) return "The lists stand still.";
-        var head = await Head(); using var late = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        // every list follows the same feed, so the last commit is far enough even while the feed doesn't show it yet
+        var head = await Head(); lock (_gate) if (_committed > head) head = _committed;
+        using var late = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         foreach (var list in _services!.GetServices<Tarol.Queries.ProjectionHost>())
             try { await list.WaitFor(head, TimeSpan.FromSeconds(10), late.Token); }
             catch (OperationCanceledException) { return $"{list.Name} had not caught up after 10 seconds."; }
@@ -420,7 +466,8 @@ sealed class Stage
                     if (!tried.Contains(w.Key) && Ask(w.Key) is null) tried.Add(w.Key);
                 busy = _waiting.Any(w => (w.Asked && w.RetryAt is null) || w.Running);
             }
-            if (!busy && (await Unread()) == 0) return null;
+            if (!busy && !Behind && (await Unread()) == 0) return null;
+            if (Behind) Changed();
             await Task.Delay(15);
         }
         return "Work was still coming after 20 seconds.";
