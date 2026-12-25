@@ -28,6 +28,30 @@ is what the **real host** did. Labels: **[verified]** seen running here, **[by r
 So the guess "Playwright and OpenTelemetry" is right, with one addition. OpenTelemetry says *that* and *when*, Playwright drives
 and checks the page, and the **event store** says *what*: the values are there and nowhere else.
 
+## Holding it: nothing happens until it is let
+
+When the host starts with the lens, time stands still and its workers wait. **[verified]** in memory and on PostgreSQL 16, by
+`tests/hold.spec.ts`; each of its tests was seen to fail with a probe broken on purpose.
+
+![A bike was returned: the invoice waits, in the tray and on the model](screenshots/hold-waiting.png)
+
+* **The clock** stands still, is moved on (+1 h, +1 day, to the next timer) or runs. It never goes back.
+* **The tray** shows what waits, because of which event, and since or until when. *Run* lets one go, *Run all that is due* also what follows
+  from it. A timer that isn't due is refused, with its time.
+* **An event** on the timeline can be delivered to its reactions **again**, or **as if** it had happened with other values. The copy isn't
+  recorded, what the reactions do is.
+* **Lists** follow at once, unless they are told to stand still.
+* What is done in the lens is part of what happened: it is on the timeline and in the recorded browser test (`lens.later(24)`,
+  `lens.run('IssueInvoice')`, `lens.again('Returned')`).
+
+**How.** While the host is being built (it says so on a diagnostic listener, which is also how EF Core's tools find a host's services), the
+probe replaces `TimeProvider` and wraps `IOutbox` and `IEventFeed`. The held outbox hands the product's own worker only the rows that were
+let go, so leases, attempts, retries and giving up are the product's. The held feed ends where the lists stand still. Polling and leases
+stay on the machine's clock.
+
+**A store with a past** is read once at the start. A timer that isn't due can't have run, so it waits; what is due, the outbox says.
+After a restart the same work waits, and the clock goes on from the last recorded event. **[verified]** on PostgreSQL
+
 ## Tests from what happened
 
 Do it once by hand, then take it as:
@@ -35,7 +59,7 @@ Do it once by hand, then take it as:
 * **a test of the model** (`tests/recorded.tarol`): valid Tarol, passes in the interpreter, and passes as the generated .NET test
   (96 of 96 with it). **[verified]**
 * **a browser test** (`tests/recorded.spec.ts`): clicks the page and also asks the host, `lens.recorded('Issued')`,
-  `lens.refused('Rental.ReturnTooEarly')`, `lens.later(25)`. A scenario over a day runs in 1.5 s. A wrong expectation fails and
+  `lens.refused('Rental.ReturnTooEarly')`, `lens.run('MarkRentalOverdue')`. A scenario over a day runs in 1.5 s. A wrong expectation fails and
   says what the host recorded instead. **[verified]**
 
 And without any test: the page runs the same commands in the lens' interpreter and says whether **product and model agree**,
@@ -62,14 +86,20 @@ The probe reads around these gaps; a tool people rely on should not.
 | Tarol-Net | a change says which events it recorded | matched by order: two changes at the same moment can swap their events |
 | Tarol-Net | a projection's activity links to the events it read | put after the last event before it |
 | Tarol-Net | a development-only package `Tarol.Lens` (`AddTarolLens()`), instead of the startup hook | Native AOT has no startup hooks |
-| Tarol-Net | a clock that can jump, for development | written in the demo host; each product would need its own |
+| Tarol-Net | hold and step reactions, jobs, incoming messages and lists; list what waits | the probe wraps the outbox and the feed; jobs and incoming messages run by themselves, and the lens says so |
+| Tarol-Net | which more interfaces a store's outbox and feed have to be (`IDeadLetterSource`, `IDataProtectionStore`) | found by reading and passed on by hand: a wrapper without them would turn off audited dead letters and the lists' quarantine without a word |
 | Tarol-Language | seconds in a test's `at` | minutes |
+| Tarol-Language | run one waiting reaction, deliver an event again | a comment in the recorded test; proposed in [language.md](language.md) |
 
 ## Limits
 
+* A reaction that fails and is tried again hasn't been seen here: the rentals example has none that fails. The tray would show the error and wait
+  for the next click after the retry's pause. **[by reading]**
+* The page asks the browser for the time, not the host: "3 minutes ago" is wrong while time stands still.
+* A held product doesn't have its real timing: it shows mistakes of logic and order, not of speed.
 * Development only. The log holds what people type and what events record; everything listens on 127.0.0.1.
 * One person at a time: with several, the steps mix in one timeline.
-* The stage is wired to the rentals example: person, start page and clock are fixed in the code.
+* The stage is wired to the rentals example: person and start page are fixed in the code.
 * The data of the pictures is generated from a checkout of Tarol-Language beside this one.
 
 ## Next steps
