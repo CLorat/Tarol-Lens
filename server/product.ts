@@ -26,7 +26,7 @@ export function productIn(at: string): Product {
 export const freePort = () => new Promise<number>((ok, no) => { const s = createServer(); s.on('error', no).listen(0, '127.0.0.1', () => { const { port } = s.address() as { port: number }; s.close(() => { ok(port); }); }); });
 
 /** The variables that attach the probe to a Tarol host. */
-export const attached = (probe: string, lens: string) => ({ DOTNET_STARTUP_HOOKS: probe, LENS_URL: lens, ASPNETCORE_ENVIRONMENT: 'Development', DOTNET_ENVIRONMENT: 'Development' });
+export const attached = (probe: string, lens: string) => ({ DOTNET_STARTUP_HOOKS: probe, TAROL_LENS_URL: lens, ASPNETCORE_ENVIRONMENT: 'Development', DOTNET_ENVIRONMENT: 'Development' });
 
 /** A part of the product that runs; its last lines are kept for when it stops. */
 export class Running {

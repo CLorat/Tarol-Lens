@@ -11,7 +11,9 @@ import { notices } from './notices.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), pkg = join(root, 'npm'), dist = join(pkg, 'dist');
 const { version } = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')), all = !process.argv.includes('--server');
-const run = (cwd, command, ...args) => execFileSync(command, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
+const run = (cwd, command, ...args) => {
+    try { execFileSync(command, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' }); } catch (e) { console.error(`${e.stdout ?? ''}\n${[command, ...args].join(' ')} failed`); process.exit(1); }
+};
 if (all) rmSync(dist, { recursive: true, force: true });
 mkdirSync(join(root, 'artifacts'), { recursive: true });
 const { metafile } = await build({
@@ -33,5 +35,6 @@ if (all) {
     writeFileSync(join(root, 'artifacts', 'bundled.json'), JSON.stringify([...bundled].sort(), null, 2) + '\n');
     writeFileSync(join(pkg, 'THIRD-PARTY-NOTICES.txt'), notices(root, [...bundled].sort()));
     for (const f of ['LICENSE', 'NOTICE']) cpSync(join(root, f), join(pkg, f));
+    rmSync(join(pkg, 'skills'), { recursive: true, force: true }); cpSync(join(root, 'skills'), join(pkg, 'skills'), { recursive: true });
 }
 console.log(`npm: @clorat/tarol-lens ${version}`);

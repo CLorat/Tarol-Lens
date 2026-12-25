@@ -43,7 +43,7 @@ test('the lens compares what the product recorded with the model, and notices an
     const other = read(await changed([], t => t.replace(/fee <- 50/g, 'fee <- 60'))); assert.match(other.differs.join(), /MarkedOverdue: fee is 50, the model says 60/);
 });
 test('the probe stays out of a host in production, and away from another machine', async () => {
-    for (const [env, why] of [[{ ASPNETCORE_ENVIRONMENT: 'Production', DOTNET_ENVIRONMENT: 'Production', ConnectionStrings__Rentals: 'Host=127.0.0.1;Port=1;Username=x;Database=x' }, /not attached: .*Development/], [{ LENS_URL: 'http://192.0.2.1:4800' }, /not attached: .*(127\.0\.0\.1|this machine|loopback)/i]] as const) {
+    for (const [env, why] of [[{ ASPNETCORE_ENVIRONMENT: 'Production', DOTNET_ENVIRONMENT: 'Production', ConnectionStrings__Rentals: 'Host=127.0.0.1;Port=1;Username=x;Database=x' }, /not attached: .*Development/], [{ TAROL_LENS_URL: 'http://192.0.2.1:4800' }, /not attached: .*(127\.0\.0\.1|this machine|loopback)/i]] as const) {
         const h = new Running('host', dll, root, { ...attached(probe, `http://127.0.0.1:${stage.port}`), ASPNETCORE_URLS: `http://127.0.0.1:${await freePort()}`, ...env }, false);
         for (let i = 0; i < 60 && !why.test(h.tail.join('\n')); i++) await new Promise(r => setTimeout(r, 100)); h.stop(); assert.match(h.tail.join('\n'), why);
     }

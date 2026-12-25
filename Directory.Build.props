@@ -10,6 +10,27 @@
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <!-- the model, its generated backend and its host code: a checkout of Tarol-Language beside this repository -->
     <TarolLanguage>$(MSBuildThisFileDirectory)../Tarol-Language</TarolLanguage>
+    <!-- the Tarol this lens is built with, and the lens' own version (lockstep): eng/release.mjs set-version -->
     <TarolVersion>0.8.0-beta.8</TarolVersion>
+    <Version>$(TarolVersion)</Version>
+    <IsPackable>false</IsPackable>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <!-- Package metadata, as Tarol-Net's. -->
+  <PropertyGroup>
+    <Authors>Christoph Lorat</Authors>
+    <Company>Christoph Lorat</Company>
+    <Product>Tarol Lens</Product>
+    <Copyright>Copyright © 2026 Christoph Lorat</Copyright>
+    <PackageProjectUrl>https://github.com/CLorat/tarol-lens</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/CLorat/tarol-lens</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
+    <PackageReleaseNotes>$(PackageProjectUrl)/releases/tag/v$(Version)</PackageReleaseNotes>
+    <!-- no symbol package: the debug information is in the assembly -->
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
 </Project>

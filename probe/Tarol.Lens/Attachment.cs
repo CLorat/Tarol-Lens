@@ -26,7 +26,7 @@ static class Attachment
     /// <summary>The lens can sign anybody in and stop the clock: never in production, never over a network.</summary>
     static string? Refusal(string url, string environment)
         => environment != Environments.Development ? $"this host runs as {environment}, and the lens is for Development only."
-         : !Uri.TryCreate(url, UriKind.Absolute, out var lens) || !lens.IsLoopback ? $"LENS_URL is '{url}', and the lens has to run on this machine (http://127.0.0.1:4800)."
+         : !Uri.TryCreate(url, UriKind.Absolute, out var lens) || !lens.IsLoopback ? $"TAROL_LENS_URL is '{url}', and the lens has to run on this machine (http://127.0.0.1:4800)."
          : null;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
