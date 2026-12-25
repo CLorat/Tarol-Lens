@@ -33,6 +33,8 @@ sealed class Stage
         public DateTimeOffset? RetryAt { get; set; }
         public bool Asked { get; set; }
         public bool Running { get; set; }
+        /// <summary>When it began, by the machine's clock.</summary>
+        public DateTimeOffset Since { get; set; }
         public (Guid, string) Key => (Event.Event.EventId, Reaction);
         public string? Tenant => TenantOf(Event);
         public (string, Guid, string) Line => (Event.StreamType, Event.Event.StreamId, Reaction);
@@ -120,7 +122,8 @@ sealed class Stage
             foreach (var name in services.GetServices<IHostedService>().Select(h => h.GetType().Name).Where(n => n is "JobHost" or "MessagingHost").Distinct())
                 Problem(name == "JobHost" ? "This host has jobs. The lens can't hold them yet: they run by themselves." : "This host receives messages. The lens can't hold them yet: they arrive by themselves.");
             // where the host put the model's commands and lists: a host may map them below a group, and the findings where it likes
-            _out.Writer.TryWrite(_people.Wrapped ? new { t = "host", routes = Routes(services), findings = Routes(services, "TarolFindings").FirstOrDefault() } : new { t = "host", routes = Array.Empty<string>(), findings = (string?)null });
+            _out.Writer.TryWrite(_people.Wrapped ? new { t = "host", routes = Routes(services), findings = Routes(services, "TarolFindings").FirstOrDefault(), webhooks = Webhooks(services) }
+                : new { t = "host", routes = Array.Empty<string>(), findings = (string?)null, webhooks = Array.Empty<string>() });
             Changed();
             _ = Task.Run(() => Forever(Listen));
         });
@@ -131,6 +134,11 @@ sealed class Stage
             .Where(e => name is null ? e.Metadata.GetMetadata<TarolEndpointMetadata>() is not null : e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name)
             .SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Select(m => $"{m} /{e.RoutePattern.RawText?.TrimStart('/')}") ?? [])
             .Distinct().Order(StringComparer.Ordinal)];
+
+    /// <summary>Tarol maps a webhook as <c>/webhooks/{sender}</c>, without saying in its metadata what it is.</summary>
+    static string[] Webhooks(IServiceProvider services)
+        => [.. (services.GetService<EndpointDataSource>()?.Endpoints ?? []).OfType<RouteEndpoint>().Select(e => "/" + e.RoutePattern.RawText?.TrimStart('/'))
+            .Where(r => r.Split('/') is [.., "webhooks", _]).Select(r => "POST " + r).Distinct().Order(StringComparer.Ordinal)];
 
     async Task Forever(Func<Task> what)
     {
@@ -177,6 +185,17 @@ sealed class Stage
         now = _clock.GetUtcNow(), status = a.Status.ToString(), why = a.StatusDescription, tags = a.TagObjects.ToDictionary(t => t.Key, t => t.Value?.ToString()),
     });
 
+    /// <summary>The product calls somebody outside: which piece of its work does. The call carries the same trace.</summary>
+    public void Calls(Activity call)
+    {
+        for (var a = call.Parent; ; a = a.Parent)
+            if (a is null || a.GetTagItem("tarol.reaction") is not null)
+            {
+                _out.Writer.TryWrite(new { t = "calls", trace = call.TraceId.ToHexString(), reaction = a?.GetTagItem("tarol.reaction") as string, @event = a?.GetTagItem("messaging.message.id") as string });
+                return;
+            }
+    }
+
     // ---- the outbox asks ----
 
     public bool MayRun(OutboxRow row)
@@ -189,7 +208,7 @@ sealed class Stage
         if (rows.Count == 0) return rows;
         lock (_gate)
             foreach (var row in rows)
-                if (_waiting.Find(w => w.Key == (row.Event.Event.EventId, row.Reaction)) is { } w) (w.Asked, w.Running) = (false, true);
+                if (_waiting.Find(w => w.Key == (row.Event.Event.EventId, row.Reaction)) is { } w) (w.Asked, w.Running, w.Since) = (false, true, TimeProvider.System.GetUtcNow());
         Changed();
         return rows;
     }
@@ -391,7 +410,7 @@ sealed class Stage
             case "update-lists": { var end = await Head(); lock (_gate) if (_listsEnd is not null) _listsEnd = end; return null; }
             case "lists-follow": return await ListsFollow();
             case "run": return Ask((Guid.Parse(Text("event")), Text("reaction")));
-            case "run-all": return await RunAll();
+            case "run-all": return await RunAll(ask.TryGetProperty("patient", out var patient) && patient.GetBoolean());
             case "again": case "as-if": return await Fire(Text("what"), Guid.Parse(Text("event")), ask.TryGetProperty("data", out var data) ? data : null);
             default: return $"The lens asked for {Text("what")}, which this probe doesn't know.";
         }
@@ -453,8 +472,12 @@ sealed class Stage
         return null;
     }
 
-    /// <summary>Runs what is due, and what that makes due, until nothing is; what failed waits for its next click.</summary>
-    async Task<string?> RunAll()
+    /// <summary>
+    /// Runs what is due, and what that makes due, until nothing is; what failed waits for its next click. Work that calls somebody
+    /// outside may run as long as they take to answer, and the host's one worker does nothing else until then: unless
+    /// <paramref name="patient"/>, that isn't waited for; what was asked runs when the worker is free.
+    /// </summary>
+    async Task<string?> RunAll(bool patient)
     {
         var until = TimeProvider.System.GetUtcNow().AddSeconds(20); var tried = new HashSet<(Guid, string)>();
         while (TimeProvider.System.GetUtcNow() < until)
@@ -464,6 +487,7 @@ sealed class Stage
             {
                 foreach (var w in _waiting.Where(w => OnStage(w) && !w.Asked && !w.Running && w.DueAt <= _clock.GetUtcNow()).ToArray())
                     if (!tried.Contains(w.Key) && Ask(w.Key) is null) tried.Add(w.Key);
+                if (!patient && _waiting.Any(w => w.Running && w.Since < TimeProvider.System.GetUtcNow().AddSeconds(-1))) return null;
                 busy = _waiting.Any(w => (w.Asked && w.RetryAt is null) || w.Running);
             }
             if (!busy && !Behind && (await Unread()) == 0) return null;

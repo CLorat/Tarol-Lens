@@ -37,11 +37,16 @@ static class Attachment
         services.AddSingleton(stage);
         ActivitySource.AddActivityListener(new ActivityListener
         {
-            ShouldListenTo = s => s.Name.StartsWith("Tarol.", StringComparison.Ordinal) || s.Name == "Microsoft.AspNetCore",
-            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ShouldListenTo = s => s.Name.StartsWith("Tarol.", StringComparison.Ordinal) || s.Name is "Microsoft.AspNetCore" or Calls,
+            // of the calls going out only those the product's work makes: the probe's own lines to the lens belong to nothing
+            Sample = (ref ActivityCreationOptions<ActivityContext> o) => o.Source.Name == Calls && o.Parent == default ? ActivitySamplingResult.None : ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStarted = a => { if (a.Source.Name == Calls && a.Parent is not null) stage.Calls(a); },
             ActivityStopped = a => { if (a.Source.Name.StartsWith("Tarol.", StringComparison.Ordinal)) stage.Heard(a); },
         });
     }
+
+    /// <summary>.NET's own source of outgoing HTTP calls.</summary>
+    const string Calls = "System.Net.Http";
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Run(IHost host)
