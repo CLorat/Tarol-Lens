@@ -43,15 +43,18 @@ class HeldOutbox(IOutbox inner, Stage stage) : IOutbox
     /// <summary>Not counted as an attempt. A few at a time: a database that has seen many tests has many rows that wait.</summary>
     Task HandBack(IReadOnlyList<OutboxRow> rows) => Parallel.ForEachAsync(rows, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (row, _) => await inner.Release(row, CancellationToken.None));
 
-    public async Task<IReadOnlyList<OutboxRow>> Claim(int max, TimeSpan lease, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<OutboxRow>> Claim(int max, TimeSpan lease, CancellationToken cancellationToken) => Claim(new OutboxClaim(max, lease), cancellationToken);
+
+    /// <summary>A worker leaves out what is slow, and asks for more of it by name.</summary>
+    public async Task<IReadOnlyList<OutboxRow>> Claim(OutboxClaim claim, CancellationToken cancellationToken)
     {
-        if (!stage.HoldsWork) return stage.Started(await inner.Claim(max, lease, cancellationToken));
+        if (!stage.HoldsWork) return stage.Started(await inner.Claim(claim, cancellationToken));
         if (!stage.HasAsked) return [];
         await _one.WaitAsync(cancellationToken);                       // one look at a time: the others would find the rows gone
         try
         {
             var (mine, others) = (new List<OutboxRow>(), new List<OutboxRow>());
-            foreach (var row in await inner.Claim(1000, lease, cancellationToken)) (mine.Count < max && stage.MayRun(row) ? mine : others).Add(row);
+            foreach (var row in await inner.Claim(claim with { Max = 1000 }, cancellationToken)) (mine.Count < claim.Max && stage.MayRun(row) ? mine : others).Add(row);
             await HandBack(others);
             return stage.Started(mine);
         }
@@ -61,7 +64,7 @@ class HeldOutbox(IOutbox inner, Stage stage) : IOutbox
     public async Task<bool> Complete(OutboxRow row, CancellationToken cancellationToken) => stage.Ended(row, await inner.Complete(row, cancellationToken), null, null);
     public async Task<bool> Retry(OutboxRow row, DateTimeOffset retryAt, string reason, CancellationToken cancellationToken) => stage.Ended(row, await inner.Retry(row, retryAt, reason, cancellationToken), reason, retryAt);
     public async Task<bool> Bury(OutboxRow row, string reason, CancellationToken cancellationToken) => stage.Ended(row, await inner.Bury(row, reason, cancellationToken), reason, null);
-    public Task<bool> Release(OutboxRow row, CancellationToken cancellationToken) => inner.Release(row, cancellationToken);
+    public async Task<bool> Release(OutboxRow row, CancellationToken cancellationToken) => stage.GivenBack(row, await inner.Release(row, cancellationToken));
     public Task<bool> Extend(OutboxRow row, TimeSpan lease, CancellationToken cancellationToken) => inner.Extend(row, lease, cancellationToken);
     public Task<IReadOnlyList<DeadLetter>> DeadLetters(int max, CancellationToken cancellationToken) => inner.DeadLetters(max, cancellationToken);
     public Task<IReadOnlyList<DeadLetter>> DeadLetters(DeadLetterQuery query, CancellationToken cancellationToken) => inner.DeadLetters(query, cancellationToken);

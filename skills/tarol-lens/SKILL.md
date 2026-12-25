@@ -31,7 +31,8 @@ real host**: over HTTP, through sign-in, authorization, validation, the store, r
 * `--no-launch-profile` matters: a launch profile replaces the address the lens gives the host.
 * A product that stores in PostgreSQL gets a database of its own for this: what a test did stays there, its waiting timers too.
 * `env` in `host` or `page` adds variables. `page` is only for `live`; `as` only when the page's own development sign-in can take a person
-  from the address. The host needs no sign-in for the lens.
+  from the address. Without it the lens tells the host who sits in each pane, unless somebody signed in there by hand. The host needs no sign-in for the
+  lens.
 
 * `"people": { "ada": ["rider"], "sam": ["staff"] }`: who is on the stage in `live`, with the roles as the sign-in names them. Without it: the people
   of the model, or one for each role.
@@ -55,7 +56,8 @@ What the product calls, or what calls its webhooks, can be played by the lens. N
 * `address` and `secret` are **names** of the host's variables. The lens fills them: its own address, and a secret made for the run.
 * `{call.…}` is a value of the call the message is about, `{id}` a new id. `webhook` is the sender's name in the product's `[Webhook]`.
 * In `live` a call waits until somebody answers it. In `test`, and while a test plays, the first answer is given at once.
-* The host has one worker: while a call waits, no other reaction, effect or timer runs.
+* While a call waits, everything else goes on: only more calls of the same effect wait once four of them run. A test of the model starts when
+  nobody waits any more, because it moves the clock.
 
 ## Commands
 
@@ -103,6 +105,8 @@ marks what the language can't say. After a test played, a recording starts `from
 | `systems.payments.address is the name of a variable …` | the address or the secret itself stands in the file; write the variable's name |
 | `The product has no webhook “payments”` | the host maps none for that sender: `[Webhook("payments", …)]` and `MapChanges()` or `MapModules()` |
 | `nobody could read … 403` | the model's roles don't allow anybody of the test to read it |
+| *n changes not compared* in `live` | not a difference: it was there before the page was opened, or C# decides it. A test compares everything |
+| everybody on the stage is the same person | `page.as` is set, and the page doesn't read it: leave it out |
 | a test fails here and passes in .NET | what only the host has: sign-in, a policy, a reaction, a list, JSON. Watch it with `live` |
 
 ## The NuGet package Tarol.Lens

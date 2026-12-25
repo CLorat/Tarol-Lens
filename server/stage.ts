@@ -8,8 +8,8 @@ import { domain, hostOf, type OnStage } from '../app/src/people.ts';
 
 export interface Message { n: number; s: number; t: string; [k: string]: any }
 export interface Answer { ok: boolean; why?: string }
-/** Somebody the lens signs in: whom, with which roles, in which tenant. */
-export interface Person { user: string; roles: string[]; tenant: string }
+/** Somebody the lens signs in: whom, with which roles, in which tenant; none: where the product's own sign-in puts everybody. */
+export interface Person { user: string; roles: string[]; tenant?: string }
 export interface StageOptions {
     /** Where the lens listens; its proxy of the product's page one port further. 0: any free port. */
     port: number;
@@ -17,6 +17,8 @@ export interface StageOptions {
     pages: string; agent: string;
     /** The product's page, when it has one. */
     page?: URL;
+    /** The page signs people in itself (`page.as`). Otherwise the host hears whom the lens means, unless somebody signed in by hand. */
+    signsIn?: boolean;
     /** Files the viewer reads that are made on the way: data/<product>.json. */
     data?: Map<string, string>;
     /** What a page that opens now has to know beside the host's state. */
@@ -44,8 +46,8 @@ export class Stage {
     port = 0;
     /** A test's own world is on the stage, also when the test is over and somebody goes on in it by hand. */
     get inTest() { return this.signs.size > 0; }
-    /** Whose pages these are, by their addresses; and while a test plays, whom the host takes them for. Otherwise a page signs in itself. */
-    private readonly known = new Map<string, string>(); private signs = new Map<string, Person>();
+    /** Whose pages these are, by their addresses; and while a test plays, whom the host takes them for. */
+    private readonly known = new Map<string, OnStage>(); private signs = new Map<string, Person>();
     private readonly causes = new Map<string, object>(); private readonly unexplained = new Map<string, () => void>();
     private n = 0; private asked = 0; private open = new Set<ServerResponse>(); private probe: ServerResponse | undefined; private waiting = new Map<number, (a: Answer) => void>(); private servers: Server[] = []; private connected: (() => void)[] = [];
     /** Only this lens can name people: the host's probe hears the key from it, and nobody else does. */
@@ -67,7 +69,7 @@ export class Stage {
         });
     }
     /** Puts people on the stage: from now on the lens knows who is at which address. In a test they are signed in as the test says. */
-    seat(people: OnStage[], tenant?: string) { for (const p of people) this.known.set(p.host, p.name); this.signs = new Map(tenant ? people.map(p => [p.host, { user: p.name, roles: p.roles, tenant }]) : []); }
+    seat(people: OnStage[], tenant?: string) { for (const p of people) this.known.set(p.host, p); this.signs = new Map(tenant ? people.map(p => [p.host, { user: p.name, roles: p.roles, tenant }]) : []); }
     /** What made the host call somebody outside: the probe says it as the call starts, on another line than the call. */
     async because(trace: string): Promise<object | undefined> {
         if (!this.causes.has(trace)) await new Promise<void>(ok => { const late = setTimeout(ok, 400); this.unexplained.set(trace, () => { clearTimeout(late); ok(); }); });
@@ -119,7 +121,7 @@ export class Stage {
     private async product(page: URL, q: IncomingMessage, r: ServerResponse) {
         if (!this.mine(q, r)) return;
         if (q.url === '/__lens/agent.js') { r.setHeader('content-type', 'text/javascript'); r.end(await readFile(this.o.agent)); return; }
-        const host = hostOf(q.headers.host), by = host && this.known.get(host), person = host ? this.signs.get(host) : undefined, own = `http://${q.headers.host}`;
+        const host = hostOf(q.headers.host), whose = host ? this.known.get(host) : undefined, by = whose?.name, person: Person | undefined = (host ? this.signs.get(host) : undefined) ?? (whose && !this.o.signsIn ? { user: whose.name, roles: whose.roles } : undefined), own = `http://${q.headers.host}`;
         if (q.url === '/__lens/ui') { try { /* who it was says the address, never the page */ const m = JSON.parse(await read(q)); if (['act', 'request', 'response'].includes(m.t)) this.say({ ...m, by }); } catch { /* not ours */ } r.writeHead(204).end(); return; }
         // a page never names a person itself: the header is only ever the lens' own
         const { [header]: _, ...sent } = q.headers, headers = { ...sent, host: page.host, 'accept-encoding': 'identity', ...(sent.origin === own ? { origin: page.origin } : {}), ...(person ? this.signIn(person) : {}) };

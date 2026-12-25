@@ -22,6 +22,7 @@ export interface Check { kind: 'frozen' | 'skip' | 'transition' | 'let' | 'guard
 export interface Run {
     ctx: string; command: string; user: string; at: number; input: Rec; target?: string; created?: string;
     checks: Check[]; facts: Fact[]; error?: { name: string; code: string }; skipped?: boolean; causedBy?: Fact; pending: Pending[];
+    /** The aggregates it asked for that are not in this world. */ missing: string[];
 }
 export interface Pending { at: number; ctx: string; command: string; input: Rec; target?: string; cause: Fact; timed: boolean }
 export class NeedsCode extends Error {}
@@ -305,7 +306,7 @@ export class World {
         const c = this.ctx(ctx), cmd = this.command(ctx, name), a = this.agg(ctx, cmd.aggregate), user = o.user ?? 'system';
         const input: Rec = {};
         for (const f of cmd.inputs) input[f.name] = given[f.name] ?? (f.type.kind === 'list' && !f.type.optional ? [] : null);
-        const run: Run = { ctx, command: name, user, at: this.now, input, checks: [], facts: [], pending: [], ...(o.cause ? { causedBy: o.cause } : {}) };
+        const run: Run = { ctx, command: name, user, at: this.now, input, checks: [], facts: [], pending: [], missing: [], ...(o.cause ? { causedBy: o.cause } : {}) };
         const before = this.snapshot();
         const check = (k: Check['kind'], n: string, ok: boolean, more: Partial<Check> = {}) => { run.checks.push({ kind: k, name: n, ok, ...more }); return ok; };
         try {
@@ -316,6 +317,7 @@ export class World {
             for (const r of cmd.reads) {
                 const id = r.at ? this.eval(r.at, { ctx: c, names, now: this.now, user }) : undefined;
                 const i = r.at ? (typeof id === 'string' ? this.instances.get(id) : undefined) : this.of(r.context, r.aggregate)[0];
+                if (!i && (!r.at || typeof id === 'string')) run.missing.push(r.aggregate);
                 if (!i && !r.optional && !(r.maybe && id === null)) throw new Refused(`${r.aggregate}.NotFound`, `${r.aggregate}.NotFound`);
                 reads.set(r.aggregate, i ?? null);
             }
@@ -330,6 +332,7 @@ export class World {
             };
             if (cmd.kind === 'create') { self = this.blank(ctx, a); this.instances.set(self.id, self); run.created = self.id; }
             else if (!self) {
+                run.missing.push(a.name);
                 if (cmd.kind !== 'orStart') throw new Refused(`${a.name}.NotFound`, `${a.name}.NotFound`);
                 self = this.blank(ctx, a); this.instances.set(self.id, self); run.created = self.id;
                 cmd.key?.forEach((e, n) => { self!.fields[a.key[n]!] = this.eval(e, { ctx: c, names, now: this.now, user }); });
@@ -461,7 +464,7 @@ export class World {
     }
     /** Gives a copy of a recorded event, with other values, to its reactions; the copy itself is not recorded. */
     asIf(event: Fact, data: Rec) {
-        this.react({ ...event, at: this.now, data: { ...event.data, ...data } }, { ctx: event.ctx, command: '', user: event.by, at: this.now, input: {}, checks: [], facts: [], pending: [] });
+        this.react({ ...event, at: this.now, data: { ...event.data, ...data } }, { ctx: event.ctx, command: '', user: event.by, at: this.now, input: {}, checks: [], facts: [], pending: [], missing: [] });
     }
 
     // ---- the model's tests ----

@@ -7,7 +7,7 @@ With it the lens shows what the product does beside its model, holds its time, w
 assembly along. Reference it when somebody else starts the host: an Aspire AppHost, the IDE, a container.
 
 ```xml
-<PackageReference Include="Tarol.Lens" Version="0.8.0-beta.9" Condition="'$(Configuration)' == 'Debug'" />
+<PackageReference Include="Tarol.Lens" Version="0.8.0-beta.10" Condition="'$(Configuration)' == 'Debug'" />
 ```
 
 Start the lens with `tarol-lens live` (a `tarol-lens.json` whose `host` has a `url` and no `run`), and tell the host where it is:

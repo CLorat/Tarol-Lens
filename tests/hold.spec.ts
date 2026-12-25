@@ -5,6 +5,8 @@ const invoices = async (page: Page, bike: string) => { const r = await page.requ
 const start = async (page: Page, lens: Lens, bike: string) => {
     await page.goto('/?as=ada:rider#/rentals'); await page.getByRole('button', { name: 'Start rental', exact: true }).click(); const d = page.getByRole('dialog', { name: 'Start rental' });
     await d.getByRole('textbox', { name: /^Bike/ }).fill(bike); await d.getByRole('button', { name: 'Start rental', exact: true }).click(); await lens.recorded('Started');
+    // the host's answer takes the page to the new rental: who goes elsewhere before that is taken there all the same
+    await expect(page).toHaveURL(/#\/rentals\/[0-9a-f-]{36}$/);
 };
 const giveBack = async (page: Page, lens: Lens) => {
     await lens.reload(page); await page.getByRole('button', { name: 'Actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Return bike', exact: true }).click();

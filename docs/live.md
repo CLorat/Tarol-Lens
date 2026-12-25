@@ -60,6 +60,10 @@ After a restart the same work waits, and the clock goes on from the last recorde
 **People.** Each has the product's page at an address of their own, `http://ada.lens.localhost:4801`. A browser keeps sign-ins apart by address, so
 Ada and Sam stay who they are, side by side, and the lens knows by the address who clicked. **[verified]** by `tests/people.spec.ts`
 
+* The page signs them in itself when its development sign-in can be told so (`page.as`). Otherwise the lens names them to the host, with a header that
+  only counts with its key: the product's own sign-in runs, and who and which roles are replaced. The tenant stays. So a product whose development
+  host takes everybody for one person has several on the stage. Who signed in by hand in a pane, with a token or a cookie, stays who they are.
+  **[verified]** by `tests/signin.test.ts`
 * Who is there: `people` in `tarol-lens.json`, else the people the model declares for its tests (`person rita: Rider`), else one person for each role.
 * The timeline has a line for each once several act. The recorded browser test has a page for each (`const sam = await lens.as('sam')`).
 * `*.localhost` leads to this machine without any setup in Chrome, Edge and Firefox. **[verified]** in Chromium only. The lens opens as
@@ -172,6 +176,11 @@ And without any test: the page runs the same commands in the lens' interpreter a
 event by event and value by value. With the overdue fee changed in the model it reports
 `MarkedOverdue: fee is 50, the model says 60`. **[verified]** Rules in C# need a stand-in there (`ridePrice` has one).
 
+The interpreter starts from nothing. What was there before the page was opened (a product's example data, a rental of yesterday), what
+follows from it, and what C# decides without a stand-in **is not compared, and the page says so** with the reason instead of a difference.
+A test has a tenant of its own, so there nothing was there before, and everything counts. **[verified]** by `tests/player.test.ts` and
+`tests/people.spec.ts`; Workbook showed it, where every checklist comes from the example data.
+
 ## What the first run showed
 
 * A rental's page asks for `StationRentals` as a rider and gets a 403 each time, and asks for a photo that isn't there (404).
@@ -197,7 +206,6 @@ The probe reads around these gaps; a tool people rely on should not.
 | Tarol-Net | the lists' position to wait for, for a test or a tool | the probe asks each projection |
 | Tarol-Language | the language as a library (`@clorat/tarol` has only its command) | the lens bundles its sources, from a checkout beside it |
 | Tarol-Net | say in its metadata that a route is a webhook, and for which sender | found by its address, `…/webhooks/{sender}` |
-| Tarol-Net | more than one worker, or effects apart from reactions | one slow system outside holds up everything else in the host |
 | Tarol-Net | hold and step reactions, jobs, incoming messages and lists; list what waits | the probe wraps the outbox and the feed; jobs and incoming messages run by themselves, and the lens says so |
 | Tarol-Net | which more interfaces a store's outbox and feed have to be (`IDeadLetterSource`, `IDataProtectionStore`) | found by reading and passed on by hand: a wrapper without them would turn off audited dead letters and the lists' quarantine without a word |
 | Tarol-Language | seconds in a test's `at` | minutes |
@@ -212,7 +220,7 @@ The probe reads around these gaps; a tool people rely on should not.
 * A held product doesn't have its real timing: it shows mistakes of logic and order, not of speed.
 * Development only. The log holds what people type and what events record; everything listens on 127.0.0.1.
 * Several people act one after another. Holding two requests, to let them go in an order you choose, isn't built.
-* The people sign in as the page's own development sign-in lets them (`page.as`). With a real login each signs in by hand in their own pane, and the
+* With a real login each person signs in by hand in their own pane, and the
   provider has to accept the address `http://ada.lens.localhost:4801` for its way back. **[open]** Safari may not find such addresses.
 * A pane shows what its page shows: when somebody else changes something, a page that doesn't listen for changes stays as it was. *Reload* reads it again.
 * A system outside that signs in like a person and uses the ordinary API, instead of a webhook, can't be played yet. Nor one without HTTP.

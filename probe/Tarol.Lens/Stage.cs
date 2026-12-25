@@ -213,6 +213,16 @@ sealed class Stage
         return rows;
     }
 
+    /// <summary>A worker gave back a row that it didn't run after all (no room for one more slow one): it runs at the next chance.</summary>
+    public bool GivenBack(OutboxRow row, bool kept)
+    {
+        if (!kept) return false;
+        lock (_gate)
+            if (_waiting.Find(w => w.Key == (row.Event.Event.EventId, row.Reaction)) is { Running: true } w) (w.Asked, w.Running) = (_holdsWork, false);
+        Changed();
+        return true;
+    }
+
     /// <summary>A run ended: done (no <paramref name="reason"/>), to be tried again at <paramref name="retryAt"/>, or given up.</summary>
     public bool Ended(OutboxRow row, bool kept, string? reason, DateTimeOffset? retryAt)
     {
@@ -474,8 +484,8 @@ sealed class Stage
 
     /// <summary>
     /// Runs what is due, and what that makes due, until nothing is; what failed waits for its next click. Work that calls somebody
-    /// outside may run as long as they take to answer, and the host's one worker does nothing else until then: unless
-    /// <paramref name="patient"/>, that isn't waited for; what was asked runs when the worker is free.
+    /// outside may run as long as they take to answer: unless <paramref name="patient"/>, neither that is waited for, nor more of the
+    /// same (the host runs a few of them at once). Everything else goes on.
     /// </summary>
     async Task<string?> RunAll(bool patient)
     {
@@ -483,12 +493,13 @@ sealed class Stage
         while (TimeProvider.System.GetUtcNow() < until)
         {
             bool busy;
+            var aSecondAgo = TimeProvider.System.GetUtcNow().AddSeconds(-1);
             lock (_gate)
             {
                 foreach (var w in _waiting.Where(w => OnStage(w) && !w.Asked && !w.Running && w.DueAt <= _clock.GetUtcNow()).ToArray())
                     if (!tried.Contains(w.Key) && Ask(w.Key) is null) tried.Add(w.Key);
-                if (!patient && _waiting.Any(w => w.Running && w.Since < TimeProvider.System.GetUtcNow().AddSeconds(-1))) return null;
-                busy = _waiting.Any(w => (w.Asked && w.RetryAt is null) || w.Running);
+                var slow = patient ? [] : _waiting.Where(w => w.Running && w.Since < aSecondAgo).Select(w => w.Reaction).ToHashSet();
+                busy = _waiting.Any(w => w.Running ? patient || w.Since >= aSecondAgo : w.Asked && w.RetryAt is null && !slow.Contains(w.Reaction));
             }
             if (!busy && !Behind && (await Unread()) == 0) return null;
             if (Behind) Changed();
