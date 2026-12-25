@@ -2,7 +2,8 @@
 
 See what a [Tarol](https://github.com/CLorat/Tarol-Net) product does while it runs: the product on one side, its model on the
 other, and every click followed through command, rules, events, reactions and lists, with the values the host recorded. Time stands still
-and the workers wait: nothing happens until you let it. And the tests your model already has play on the real product.
+and the workers wait: nothing happens until you let it. And the tests your model already has play on the real product;
+what you do by hand becomes a new one.
 
 ![A test of the model plays on the running product: its text and the product's page on the left, what happened in the model on the right](docs/screenshots/play-test.png)
 

@@ -25,8 +25,8 @@
 <div class="made scenario"><header><b>As a test of the model</b>{#if own !== undefined && !same}<button onclick={() => { own = undefined; }}>As it happened</button>{/if}<button onclick={copy}>{copied ? 'Copied' : 'Copy'}</button><button onclick={close} aria-label="Close">✕</button></header>
     {#if live}<p>Did the product do the wrong thing? Write here what should have happened: the test fails until the product does it.</p>
         <textarea aria-label="The test" spellcheck="false" wrap="off" rows={Math.min(18, text.split('\n').length + 1)} value={text} oninput={e => { edited(e.currentTarget.value); }}></textarea>
-        {#if looked === text && said && !said.ok}<ul class="wrong" role="alert">{#if said.why}<li>{said.why}</li>{/if}{#each said.wrong ?? [] as w, i (i)}<li>{#if w.line}<b>Line {w.line}</b> {/if}{w.message}</li>{/each}</ul>
-        {:else if looked === text && said?.wrong?.length}<ul class="wrong hint">{#each said.wrong as w, i (i)}<li>{#if w.line}<b>Line {w.line}</b> {/if}{w.message}</li>{/each}</ul>{/if}
+        {#if looked === text && said && !said.ok}<ul class="wrong" role="alert">{#if said.why}<li>{said.why}</li>{/if}{#each said.wrong ?? [] as w, i (i)}<li>{#if w.line}<b>Line {w.line}:</b>{' '}{/if}{w.message}</li>{/each}</ul>
+        {:else if looked === text && said?.wrong?.length}<ul class="wrong hint">{#each said.wrong as w, i (i)}<li>{#if w.line}<b>Line {w.line}:</b>{' '}{/if}{w.message}</li>{/each}</ul>{/if}
         <footer><label>Name <input value={name} spellcheck="false" oninput={e => { named(e.currentTarget.value); }} /></label>
             {#if same}<button class="main" disabled={saved!.stale} onclick={() => { play(context, saved!.test); }}>Play it</button>{:else}<button class="main" disabled={busy || !said?.ok || errors > 0 || looked !== text} onclick={() => void save()}>Save in the model</button>{/if}
             {#if same}<small>In {saved!.file}. {saved!.stale ? 'The rest of the model has changed since the product started: start the lens again to play it.' : 'tarol generate makes a .NET test of it.'}</small>{:else if looked !== text}<small>checking …</small>{/if}</footer>

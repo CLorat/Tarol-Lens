@@ -12,8 +12,11 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 - Systems outside the product, such as a payment service, played by the lens: `systems` in `tarol-lens.json`. A call of the product waits for the answer
   you choose; what the system sends goes through the product's own webhook, signed. The lens gives the host the address and a secret made for the run.
 - The picture and the timeline show changes that are written by hand and that the model doesn't name.
-- A test's people have the roles the model declares for them (`person rita: Rider`), and the tests play `then waits` and `then runs`: words of the
-  language after 0.8.0-beta.8. The recorded test uses them when the language has them.
+- A recording can be corrected and saved as a test of the model, `model/scenarios/<name>.tarol`, and played at once: write what should have
+  happened, and the test fails until the product does it. The model's checks read along while you type.
+- After a test played, go on by hand: the recording starts `from` that test.
+- The tests play the new words of the language: `person rita: Rider` (people have the roles the model declares), `then waits`, `then runs`,
+  `then emits Issued { … } -> bill` and `from OtherTest`. The recorded test uses them.
 
 ### Changed
 
