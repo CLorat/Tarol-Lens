@@ -1,0 +1,22 @@
+// In the product's page, put there by the lens' proxy: what the person does and which requests follow. Plain script, before the app's.
+(() => {
+    const send = m => { navigator.sendBeacon('/__lens/ui', JSON.stringify({ ...m, at: Date.now() })); };
+    const text = e => (e?.innerText ?? e?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const labelOf = e => e.getAttribute('aria-label') || (e.getAttribute('aria-labelledby') ?? '').split(' ').map(i => text(document.getElementById(i))).join(' ').trim() || (e.labels?.[0] && [...e.labels[0].childNodes].filter(n => n.nodeType === 3 || !n.matches?.('input,select,textarea,.t-field-hint')).map(text).join(' ').trim()) || text(e) || e.name || '';
+    const roleOf = e => e.getAttribute('role') || ({ A: 'link', BUTTON: 'button', SELECT: 'combobox', TEXTAREA: 'textbox', SUMMARY: 'button' })[e.tagName] || (e.tagName === 'INPUT' ? ({ checkbox: 'checkbox', radio: 'radio', number: 'spinbutton', submit: 'button', search: 'searchbox' })[e.type] || 'textbox' : 'generic');
+    const inside = e => { const d = e.closest('dialog,[role=dialog]'); return d ? labelOf(d).slice(0, 80) : undefined; };
+    let act = 0; const did = (what, e, x = {}) => { send({ t: 'act', act: ++act, what, role: roleOf(e), name: labelOf(e).slice(0, 80), dialog: inside(e), route: location.hash, ...x }); };
+    addEventListener('click', e => { const x = e.target.closest?.('button,a,[role=button],[role=link],[role=option],[role=menuitem],[role=tab],summary'); if (x) did('click', x); }, true);
+    addEventListener('change', e => { const x = e.target; if (!x.matches?.('input,select,textarea') || x.type === 'password') return; did(x.type === 'checkbox' || x.type === 'radio' ? 'click' : x.tagName === 'SELECT' ? 'select' : 'fill', x, { value: x.type === 'file' ? '(a file)' : x.tagName === 'SELECT' ? text(x.selectedOptions[0]) : x.value }); }, true);
+    const real = window.fetch; let n = 0;
+    window.fetch = async (input, init) => {
+        const q = new Request(input, init), url = new URL(q.url), id = ++n, trace = (q.headers.get('traceparent') ?? '').split('-')[1];
+        const body = q.method === 'GET' ? null : await (async () => { const c = q.clone(), type = c.headers.get('content-type') ?? ''; try { return type.includes('json') ? await c.json() : type.includes('form') ? Object.fromEntries(await Promise.all([...await c.formData()].map(async ([k, v]) => [k, typeof v === 'string' ? v : v.type.includes('json') ? JSON.parse(await v.text()) : '(a file)']))) : null; } catch { return null; } })();
+        send({ t: 'request', id, act, method: q.method, path: url.pathname, query: url.search, trace, body });
+        const began = performance.now(), r = await real(q);
+        let problem; if (r.status >= 400) try { problem = await r.clone().json(); } catch { /* no body */ }
+        let rows; if (r.ok && q.method === 'GET') try { const j = await r.clone().json(); rows = Array.isArray(j) ? j.length : j?.items?.length; } catch { /* not json */ }
+        send({ t: 'response', id, act, method: q.method, path: url.pathname, trace, status: r.status, ms: Math.round(performance.now() - began), rows, code: problem?.code ?? Object.values(problem?.errors ?? {}).flat()[0], detail: problem });
+        return r;
+    };
+})();

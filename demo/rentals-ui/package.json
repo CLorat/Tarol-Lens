@@ -1,0 +1,14 @@
+{
+  "name": "rentals-ui",
+  "private": true,
+  "type": "module",
+  "description": "The rentals example's screens (Tarol-Svelte's apps/screens) on the client and manifest generated in Tarol-Language beside this repository.",
+  "scripts": { "build": "vite build", "preview": "vite preview" },
+  "dependencies": {
+    "@clorat/tarol-client": "0.8.0-beta.8",
+    "@clorat/tarol-components": "0.8.0-beta.8",
+    "@clorat/tarol-design": "0.8.0-beta.8",
+    "@clorat/tarol-svelte": "0.8.0-beta.8"
+  },
+  "devDependencies": { "@sveltejs/vite-plugin-svelte": "7.3.2", "svelte": "5.59.2", "vite": "8.4.0" }
+}

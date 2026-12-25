@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The rentals example as a product that lives: its reactions run, and its business clock can be moved on. -->
+  <PropertyGroup>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Tarol" Version="$(TarolVersion)" />
+    <PackageReference Include="Tarol.Files" Version="$(TarolVersion)" />
+    <ProjectReference Include="$(TarolLanguage)/examples/rentals/net/Rentals/Rentals.csproj" />
+  </ItemGroup>
+</Project>
