@@ -2,8 +2,11 @@
 import { spaced, type Graph } from './model';
 import { World, Time, type StandIns, type Value } from './interp';
 export interface Msg { n: number; s: number; t: string; at: number | string; [k: string]: any }
-export type StepKind = 'act' | 'ask' | 'command' | 'refused' | 'event' | 'fire' | 'react' | 'list' | 'read' | 'odd';
-export interface Step { key: string; when: number; s: number; kind: StepKind; ref?: string; title: string; sub?: string; values?: Record<string, string>; rule?: string; ms?: number; story: number; m: Msg; /** The change (its span's number) that recorded this event. */ of?: number }
+export type StepKind = 'act' | 'ask' | 'command' | 'refused' | 'event' | 'fire' | 'react' | 'list' | 'read' | 'check' | 'odd';
+export interface Step { key: string; when: number; s: number; kind: StepKind; ref?: string; title: string; sub?: string; values?: Record<string, string>; rule?: string; ms?: number; story: number; m: Msg; /** The change (its span's number) that recorded this event. */ of?: number; /** The step of the test that plays. */ i?: number }
+/** A test of the model that plays on the product, as the player tells it. */
+export interface Played { i: number; ok: boolean; how: string; why?: string; page?: { user: string; roles: string[]; aggregate: string; id?: string } }
+export interface Playing { test: string; context: string; people: Record<string, string[]>; doing: number; steps: Played[]; outcome?: 'passed' | 'failed' | 'unplayable'; why?: string }
 export interface Story { id: number; title: string; root?: string; cause?: number }
 /** Work the host's outbox holds, as the probe tells it. */
 export interface Waiting { id: string; reaction: string; type: string; stream: string; who: string; dueAt: string; timer: boolean; attempts: number; error: string | null; retryAt: string | null; asked: boolean; running: boolean; behind: boolean }
@@ -16,20 +19,21 @@ export const show = (v: unknown): string => v === null || v === undefined || v =
 const values = (o: Record<string, unknown> | null | undefined) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, show(v)]));
 
 export class Reader {
-    steps: Step[] = []; stories: Story[] = []; stages: Stage[] = []; problems: string[] = [];
+    steps: Step[] = []; stories: Story[] = []; stages: Stage[] = []; problems: string[] = []; playing: Playing | undefined;
     private byName = new Map<string, string>(); private lists = new Map<string, string>(); private traces = new Map<string, number>(); private seenEvents = new Map<string, number>(); private acts = new Map<number, number>();
     private loose: Msg[] = []; private open: Story | undefined; private asked = new Map<string, Msg>(); private wrote = new Set<string>(); private clicked = new Map<string, number>(); private ran = new Set<string>();
     constructor(readonly g: Graph, readonly routes: [string, string, string][]) {
         for (const [id, i] of g.items) if (/^(cmd|list|view):/.test(id)) { this.byName.set(i.name, id); if (id.startsWith('list:')) this.lists.set(kebab(i.name), id); }
     }
-    /** The model's name of a request, by the OpenAPI document's operation ids. */
+    /** The model's name of a request, by the model's routes. */
     private route(method: string, path: string) {
-        const p = path.replace(/^\/api(?=\/)/, '').split('/');
-        const hit = this.routes.filter(([m, r]) => { const q = r.split('/'); return m === method && q.length === p.length && q.every((x, i) => x.startsWith('{') || x === p[i]); }).sort((a, b) => a[1].split('{').length - b[1].split('{').length)[0];
+        // a host may map the model's routes below a group: the longest end of the path that is one, with the fewest parameters
+        const p = path.split('/').slice(1), parts = (r: string) => r.split('/').slice(1);
+        const hit = this.routes.filter(([m, r]) => { const q = parts(r), off = p.length - q.length; return m === method && off >= 0 && q.every((x, i) => x.startsWith('{') || x === p[off + i]); }).sort((a, b) => parts(b[1]).length - parts(a[1]).length || a[1].split('{').length - b[1].split('{').length)[0];
         return hit && this.byName.get(hit[2]);
     }
     private story(title: string, x: Partial<Story> = {}) { const s: Story = { id: this.stories.length, title, ...x }; this.stories.push(s); return s; }
-    private put(s: Omit<Step, 'key' | 's'>) { this.steps.push({ ...s, key: `${s.m.n}.${this.steps.length}`, s: s.m.s }); }
+    private put(s: Omit<Step, 'key' | 's'>) { this.steps.push({ ...s, key: `${s.m.n}.${this.steps.length}`, s: s.m.s, ...(this.playing ? { i: this.playing.doing } : {}) }); }
     private eventId(type: string) { const [ctx, rest] = [type.slice(0, type.lastIndexOf('.', type.indexOf('+'))), type.slice(type.lastIndexOf('.', type.indexOf('+')) + 1)]; return `evt:${ctx}.${rest.replaceAll('+', '.')}`; }
 
     add(m: Msg) {
@@ -38,7 +42,8 @@ export class Reader {
             this.acts.set(m['act'], this.open.id);
             const what = m['what'] === 'fill' ? `types “${m['value']}”` : m['what'] === 'select' ? `chooses “${m['value']}”` : 'clicks';
             this.put({ when: +m.at, kind: 'act', title: m['what'] === 'fill' ? `${m['name']}: ${m['value']}` : m['name'], sub: `${what}${m['dialog'] ? ` in “${m['dialog']}”` : ''}`, story: this.open.id, m });
-        } else if (m.t === 'state') this.stages.push(m as Stage);
+        } else if (m.t === 'test') this.test(m);
+        else if (m.t === 'state') this.stages.push(m as Stage);
         else if (m.t === 'problem') this.problems.push(m['what']);
         else if (m.t === 'lens') this.lens(m);
         else if (m.t === 'refusal') { this.put({ when: +m.at, kind: 'odd', title: 'The host did not do that', sub: m['why'], story: this.story('Asked by the lens').id, m }); this.open = undefined; }
@@ -58,16 +63,16 @@ export class Reader {
             const story = this.acts.get(m['act']) ?? (this.open ??= this.story('')).id, s = this.stories[story]!; this.traces.set(m['trace'], story);
             if (ref) { s.root ??= ref; s.title ||= this.g.items.get(ref)!.name; }
             const body = m['body']?.input && typeof m['body'].input === 'object' ? m['body'].input : m['body'];
-            this.put({ when: +m.at, kind: 'ask', ...(ref ? { ref } : {}), title: `${m['method']} ${m['path'].replace(/[0-9a-f-]{30,}/g, '…')}`, sub: 'the page asks the host', values: values(body), story, m });
+            this.put({ when: +m.at, kind: 'ask', ...(ref ? { ref } : {}), title: `${m['method']} ${m['path'].replace(/[0-9a-f-]{30,}/g, '…')}`, sub: m['by'] ? `${m['by']} asks the host` : 'the page asks the host', values: values(body), story, m });
         } else if (m.t === 'response') {
             const q = this.asked.get(m['trace']), ref = this.route(m['method'], m['path']), story = this.traces.get(m['trace']) ?? this.acts.get(m['act']);
             if (story === undefined) return;
             if (m['status'] >= 400) {
                 if (m['method'] === 'GET') { this.put({ when: +m.at, kind: 'odd', ...(ref ? { ref } : {}), title: `${m['status']} ${ref ? this.g.items.get(ref)!.name : m['path'].replace(/^\/api/, '').replace(/[0-9a-f-]{30,}/g, '…')}`, sub: m['code'] ?? 'the page could not read it', story, m }); return; }
                 const c = ref && this.g.commands.get(ref), code = String(m['code'] ?? m['status']), name = code.split('.').at(-1)!;
-                const guard = c && c.x.guards.find(x => x.error.name === name), err = c && c.c.errors.find(e => e.name === name);
+                const guard = c && c.x.guards.find(x => x.error.name === name), err = c ? c.c.errors.find(e => e.name === name) : undefined;
                 this.put({ when: +m.at, kind: 'refused', ...(ref ? { ref } : {}), title: err?.labels['en'] ?? code, sub: guard ? `refused by “${spaced(guard.name)}”` : `refused: ${code}`, ...(guard ? { rule: `g:${guard.name}` } : {}), story, m });
-            } else if (m['method'] === 'GET' && this.wrote.size && ref && q) this.put({ when: +m.at, kind: 'read', ref, title: this.g.items.get(ref)!.name, sub: m['rows'] !== undefined ? `the page shows ${m['rows']} row${m['rows'] === 1 ? '' : 's'}` : 'the page shows it', ms: m['ms'], story, m });
+            } else if (m['method'] === 'GET' && this.wrote.size && ref && q) this.put({ when: +m.at, kind: 'read', ref, title: this.g.items.get(ref)!.name, sub: q['by'] ? `${q['by']} reads${m['rows'] !== undefined ? ` ${m['rows']} row${m['rows'] === 1 ? '' : 's'}` : ' it'}` : m['rows'] !== undefined ? `the page shows ${m['rows']} row${m['rows'] === 1 ? '' : 's'}` : 'the page shows it', ms: m['ms'], story, m });
         } else if (m.t === 'event') this.loose.push(m);
         else if (m.t === 'span' && m['tags']['tarol.change']) {
             const ref = this.byName.get(m['tags']['tarol.change']), mine = this.loose; this.loose = []; if (!ref) return;
@@ -99,7 +104,19 @@ export class Reader {
             this.put({ when: Math.max(+m.at + m['ms'], last.when + .5), kind: 'list', ref, title: this.g.items.get(ref)!.name, sub: `${m['tags']['tarol.rows']} row${m['tags']['tarol.rows'] === '1' ? '' : 's'} written`, ms: m['ms'], story: last.story, m });
         }
     }
-    private rootOf(i: number): string | undefined { for (let s = this.stories[i]; s; s = s.cause !== undefined ? this.stories[s.cause] : undefined) if (s.root) return s.root; return undefined; }
+    private test(m: Msg) {
+        if (m['what'] === 'begin') { this.playing = { test: m['test'], context: m['context'], people: m['people'], doing: 0, steps: [] }; this.open = undefined; return; }
+        const p = this.playing; if (!p) return;
+        if (m['what'] === 'doing') { p.doing = m['i']; const s = this.stepsOf(p)[p.doing]; if (s?.kind === 'given' || s?.kind === 'when') this.open = this.story(''); }
+        else if (m['what'] === 'end') { p.outcome = m['outcome']; if (m['why']) p.why = m['why']; }
+        else if (m['what'] === 'step') {
+            const d = m as unknown as Played, s = this.stepsOf(p)[d.i]!, story = this.steps.at(-1)?.story ?? this.story('').id; p.steps.push(d); // the picture stays where it is
+            if (d.ok && (s.kind === 'given' || s.kind === 'when')) return; // its request, change and events are there already
+            this.put({ when: +m.at, kind: d.ok ? 'check' : 'refused', title: this.g.stepText(`test:${p.context}.${p.test}`)[d.i] ?? s.kind, sub: (d.ok ? d.how : d.why!).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, x => '…' + x.slice(-6)), story, m });
+        }
+    }
+    private stepsOf(p: Playing) { return this.g.p.model.contexts.find(c => c.name === p.context)!.tests.find(t => t.name === p.test)!.steps; }
+    private rootOf(i: number): string | undefined { for (let s: Story | undefined = this.stories[i]; s; s = s.cause !== undefined ? this.stories[s.cause] : undefined) if (s.root) return s.root; return undefined; }
     /** What was done in the lens itself: it belongs to what happened, like a click in the product. */
     private lens(m: Msg) {
         const what = m['what'] as string, on = m['hold'] === true, act = (title: string, sub: string, x: Partial<Story> = {}) => { const s = this.story(title, x); this.put({ when: +m.at, kind: 'act', title, sub, story: s.id, m }); this.open = undefined; return s.id; };

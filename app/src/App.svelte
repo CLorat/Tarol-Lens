@@ -10,26 +10,20 @@
     import Overview from './views/Overview.svelte';
     import { Graph, kindName, reachOf, type Project } from './model';
     import { mapPicture, flowPicture, tracePicture, lifePicture, type Card } from './scenes';
-    let projects: [string, string][] = $state.raw([['rentals', 'Rentals']]);
+    let projects: [string, string][] = $state.raw([]);
     const views = [['overview', 'Overview'], ['map', 'Map'], ['flow', 'Flow'], ['life', 'Lifecycle'], ['trace', 'Trace'], ['play', 'Play'], ['live', 'Live'], ['access', 'Access'], ['changes', 'Changes'], ['code', 'Code']] as const;
     type View = typeof views[number][0];
-    let key: string = $state('rentals'), g: Graph | null = $state.raw(null), view: View = $state('overview'), sel: string | null = $state(null), lang = $state('en'), side = $state(true);
+    let key: string = $state(''), g: Graph | null = $state.raw(null), view: View = $state('overview'), sel: string | null = $state(null), lang = $state('en'), side = $state(true);
     let flowOf = $state(''), lifeOf = $state(''), traceOf = $state(''), data = $state(true), reads = $state(true), checksOn = $state(true), covered = $state(false), test: string | null = $state(null), as = $state(''), rev = $state(0), file = $state(0), problem = $state('');
-    const first: Record<string, Partial<{ flow: string; life: string; trace: string; test: string }>> = {
-        rentals: { flow: 'cmd:Rentals.StartRental', life: 'agg:Rentals.Rental', trace: 'field:Rentals.Rental.note', test: 'Rentals.TheWorkshopLeadTakesOverAfterTwoDays' },
-        workbook: { flow: 'cmd:Workbook.AnswerItem', life: 'agg:Workbook.Run', trace: 'field:Workbook.Run.performedBy' },
-        atlas: { flow: 'cmd:Atlas.RecordRisk', life: 'agg:Atlas.Risk', trace: 'field:Atlas.Team.name' },
-    };
     async function open(k: string, v?: View) {
-        problem = ''; try { const r = await fetch(`data/${k}.json`); if (!r.ok) throw new Error(`data/${k}.json: ${r.status}`); const x = new Graph(await r.json() as Project), f = first[k] ?? x.p.start ?? {};
+        problem = ''; try { const r = await fetch(`data/${k}.json`); if (!r.ok) throw new Error(`data/${k}.json: ${r.status}`); const x = new Graph(await r.json() as Project), f = x.p.start ?? {};
             const cmds = [...x.commands.keys()];
             g = null; key = k; sel = null; as = ''; rev = Math.max(0, x.p.history.findIndex(h => h.changes.length > 9)); file = 0; q = '';
-            flowOf = f.flow && x.commands.has(f.flow) ? f.flow : cmds[0]!; lifeOf = f.life && x.aggregates.has(f.life) ? f.life : [...x.aggregates].find(([, a]) => a.a.states.length > 1)![0]; traceOf = f.trace ?? x.flows[0]!.to; test = f.test ?? Object.entries(x.p.coverage.results).find(([, r2]) => r2 === 'pass')?.[0] ?? null; g = x; if (v) view = v;
+            flowOf = f.flow && x.commands.has(f.flow) ? f.flow : cmds[0] ?? ''; lifeOf = f.life && x.aggregates.has(f.life) ? f.life : [...x.aggregates].find(([, a]) => a.a.states.length > 1)?.[0] ?? ''; traceOf = f.trace ?? x.flows[0]?.to ?? ''; test = f.test ?? Object.entries(x.p.coverage.results).find(([, r2]) => r2 === 'pass')?.[0] ?? null; g = x; if (v) view = v;
         } catch (e) { problem = (e as Error).message; }
     }
-    const hash = () => { const [k, v] = location.hash.slice(1).split('-'); const p = projects.find(x => x[0] === k)?.[0], w = views.find(x => x[0] === v)?.[0]; if (p && p !== key || !g) void open(p ?? 'rentals', w ?? 'overview'); else if (w) view = w; };
-    // the products there is data for (tools/data.mts)
-    void fetch('data/products.json').then(r => r.json()).then((p: [string, string][]) => { projects = p; }, () => { /* only the example */ }).then(hash);
+    const hash = () => { const [k, v] = location.hash.slice(1).split('-'); const p = projects.find(x => x[0] === k)?.[0], w = views.find(x => x[0] === v)?.[0]; if (p && p !== key || !g) void open(p ?? projects[0]![0], w ?? 'overview'); else if (w) view = w; };
+    void fetch('data/products.json').then(r => r.json()).then((p: [string, string][]) => { projects = p; hash(); }, () => { problem = 'There is no model here. Start the lens with: tarol-lens show <product>'; });
     $effect(() => { const h = `#${key}-${view}`; if (g && location.hash !== h) history.replaceState(null, '', h); });
     const go = (id: string) => { sel = id; };
     function show(v: string, id?: string) {

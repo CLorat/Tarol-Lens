@@ -2,7 +2,9 @@
 import { exprText, typeText, routeOf, type AggregateIR, type CommandIR, type ContextIR, type EventIR, type ExprIR, type Labels, type ListIR, type ModelIR, type RoleIR, type TypeIR, type ViewIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 export { exprText, typeText, routeOf };
 export interface Change { of: string; kind: '+' | '-' | '~'; what: string; from?: string; to?: string }
-export interface Project { key: string; title: string; model: ModelIR; files: { path: string; text: string }[]; at: Record<string, [number, number, number]>; uses: [number, number, number, number, string][]; history: { rev: string; date: string; subject: string; changes: Change[] }[]; coverage: { total: number; pass: number; code: number; hits: Record<string, number>; results: Record<string, string> }; csharp: Record<string, string>; routes?: [string, string, string][]; start?: { flow: string; life: string; trace: string } }
+export interface Project { key: string; title: string; model: ModelIR; files: { path: string; text: string }[]; at: Record<string, [number, number, number]>; uses: [number, number, number, number, string][]; history: { rev: string; date: string; subject: string; changes: Change[] }[]; coverage: { total: number; pass: number; code: number; hits: Record<string, number>; results: Record<string, string> }; csharp: Record<string, string>; routes?: [string, string, string][]; live?: boolean; start?: Partial<{ flow: string; life: string; trace: string; test: string }>;
+    /** The first and last line of each step of a test. */ steps: Record<string, [number, number][]>;
+    /** A running product's page: where it opens, and its address for a person ({user}, {roles}, {screen}), when it has one. */ page?: { open: string; as?: string } }
 export type Kind = 'agg' | 'cmd' | 'react' | 'evt' | 'list' | 'view' | 'role' | 'screen' | 'find' | 'rule' | 'state' | 'op' | 'type' | 'err' | 'test' | 'in' | 'ef' | 'field' | 'col';
 export const kindName: Record<string, string> = { agg: 'Aggregate', cmd: 'Command', react: 'Reaction', evt: 'Event', list: 'List', view: 'View', role: 'Role', screen: 'Screen', find: 'Finding', rule: 'Rule', state: 'State', op: 'Operation', type: 'Type', err: 'Error', test: 'Test', in: 'Input', ef: 'Event field', field: 'Field', col: 'Column' };
 
@@ -73,6 +75,13 @@ export class Graph {
         const name = l?.l.name ?? v!.v.name, of = l?.l.aggregate ?? v!.v.aggregate;
         return c.roles.flatMap(r => r.grants.filter(g => g.action === 'read' && g.targets.some(t => t.name === name && (t.kind === 'list' || t.kind === 'view') || t.kind === 'aggregate' && t.name === of && !v?.v.restricted)).slice(0, 1).map(g => ({ role: `role:${c.name}.${r.name}`, ...(g.condition ? { when: exprText(g.condition) } : {}) })));
     }
+    /** The page of one aggregate: a screen that shows it or a list of it, and its id. */
+    pageOf(ctx: string, aggregate: string, id?: string): string | undefined {
+        const c = this.p.model.contexts.find(x => x.name === ctx)!, of = (s: ContextIR['screens'][number], kind: string) => s.shows.some(x => x.kind === kind && (kind === 'view' ? c.views : c.lists).find(y => y.name === x.name)?.aggregate === aggregate);
+        const s = c.screens.find(x => of(x, 'view') && of(x, 'list')) ?? c.screens.find(x => of(x, 'view')); return s && (id ? `${s.route}/${id}` : s.route);
+    }
+    /** The lines of a test's steps, as the model has them. */
+    stepText(test: string): string[] { const at = this.p.at[test], l = at && this.p.files[at[0]]!.text.split('\n'); return (this.p.steps[test] ?? []).map(([a, b]) => l!.slice(a - 1, b).map(x => x.trim()).join(' ')); }
     screensOf(name: string, c: string): string[] { return this.p.model.contexts.find(x => x.name === c)!.screens.filter(s => s.shows.some(x => x.name === name) || s.actions.includes(name)).map(s => `screen:${c}.${s.name}`); }
 
     /** The list a name means, from a context. */

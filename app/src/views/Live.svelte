@@ -5,28 +5,52 @@
     import NodeCard from '../NodeCard.svelte';
     import type { Graph } from '../model';
     import { flowPicture, type Card, type Picture } from '../scenes';
-    import { Reader, compare, modelTest, browserTest, type Msg, type Stage, type Step } from '../live';
+    import { Reader, compare, modelTest, browserTest, type Msg, type Played, type Playing as PlayingTest, type Stage, type Step } from '../live';
     import StageBar from '../StageBar.svelte';
     import Tray from '../Tray.svelte';
     import Fire from '../Fire.svelte';
+    import Tests, { type Told } from '../Tests.svelte';
+    import Playing from '../Playing.svelte';
     import { standIns } from '../standins';
     let { g, go }: { g: Graph; go: (id: string) => void } = $props();
     interface Recording { size: [number, number]; frames: [number, string][]; log: Msg[] }
-    let mode: 'asking' | 'live' | 'recorded' | 'none' = $state('asking'), rec: Recording | null = $state.raw(null), url = $state('');
+    let mode: 'asking' | 'live' | 'recorded' | 'none' = $state('asking'), rec: Recording | null = $state.raw(null);
     // svelte-ignore state_referenced_locally
     const blank = () => new Reader(g, g.p.routes ?? []);
     let reader = blank(), all: Step[] = $state.raw([]), shown = $state(0), playing = $state(true), speed = $state(1), tab: 'model' | 'browser' | null = $state(null), canvas: Canvas | undefined = $state(), stories = $state.raw(reader.stories), stages: Stage[] = $state.raw([]), problems: string[] = $state.raw([]), firing: Msg | null = $state.raw(null), refused = $state('');
     const refresh = () => { all = [...reader.steps].sort((a, b) => a.when - b.when); stories = [...reader.stories]; stages = [...reader.stages]; problems = [...new Set(reader.problems)]; };
     let es: EventSource | undefined, timer: ReturnType<typeof setTimeout>;
     void (async () => {
-        try { const r = await fetch('/log'); if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) throw new Error('no lens server');
-            url = `http://127.0.0.1:${Number(location.port) + 1}/?as=ada:rider#/rentals`; es = new EventSource('/stream'); es.onmessage = e => { reader.add(JSON.parse(e.data as string) as Msg); refresh(); }; mode = 'live';
-        } catch { try { const r = await fetch(`data/${g.p.key}-run.json`); if (!r.ok) throw new Error(); rec = await r.json() as Recording; for (const m of rec.log) reader.add(m); refresh(); mode = 'recorded'; } catch { mode = 'none'; } }
+        if (g.p.live) { es = new EventSource('/stream'); es.onmessage = e => { hear(JSON.parse(e.data as string) as Msg); }; mode = 'live'; }
+        else { try { const r = await fetch(`data/${g.p.key}-run.json`); if (!r.ok) throw new Error(); rec = await r.json() as Recording; for (const m of rec.log) reader.add(m); refresh(); mode = 'recorded'; } catch { mode = 'none'; } }
     })();
+    // ---- a test of the model plays on the product: the next step is played when the picture has shown the one before ----
+    let t: PlayingTest | undefined = $state.raw(undefined), listed = $state(false), results: Record<string, Told> = $state({}), done: [number, number] | null = $state(null), asking = false;
+    /** Nothing has happened yet, but how the host is stays known. */
+    const fresh = () => { const is = reader.stages.at(-1); reader = blank(); if (is) reader.add(is); shown = 0; };
+    const hear = (m: Msg) => {
+        if (m.t === 'result') { results[`${m['context']}.${m['test']}`] = { outcome: m['outcome'], ...(m['why'] ? { why: m['why'] } : {}) }; done = m['done'] === m['of'] ? null : [m['done'], m['of']]; return; }
+        // a test has a world of its own, and so has its story here
+        if (m.t === 'test' && m['what'] === 'begin') { fresh(); tab = null; firing = null; }
+        reader.add(m); t = reader.playing && { ...reader.playing, steps: [...reader.playing.steps] }; refresh();
+        if (t?.outcome) results[`${t.context}.${t.test}`] = { outcome: t.outcome, ...(t.why ? { why: t.why } : {}) };
+    };
+    const tell = async (path: string, body: object = {}) => { asking = true; refused = ''; try { const a = await (await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json() as { ok: boolean; why?: string }; refused = a.ok ? '' : a.why ?? 'The lens did not do that.'; return a.ok; } catch { refused = 'The lens server does not answer.'; return false; } finally { asking = false; } };
+    const play = (context: string, test: string) => { listed = false; playing = true; void tell('/play', { context, test }); };
+    const back = () => { void tell('/play/end').then(() => { fresh(); t = undefined; page = undefined; refresh(); }); };
+    const next = () => { if (!asking) void tell('/play/step'); };
+    const goes = $derived(shown < all.length || t !== undefined && !t.outcome);
+    const caught = $derived(shown === all.length), at = $derived(t ? caught ? t.steps.length && !t.outcome ? t.steps.length : t.doing : now?.i ?? 0 : 0);
+    // the product's page follows the picture: after a step it is the page of whoever did it
+    const seen = $derived(t?.steps.findLast(s => s.page && (caught || s.i < at)));
+    let page: Played['page'] = $state.raw(undefined);
+    $effect(() => { if (seen) page = seen.page; });
+    const base = `http://127.0.0.1:${Number(location.port) + 1}`;
+    const address = $derived.by(() => { const p = g.p.page; if (!p) return ''; if (!t) return base + p.open; const x = page ?? { user: Object.keys(t.people)[0] ?? 'someone', roles: Object.values(t.people)[0] ?? [], aggregate: '' }; return base + (p.as ?? '/#{screen}').replace('{user}', encodeURIComponent(x.user)).replace('{roles}', x.roles.map(encodeURIComponent).join(',')).replace('{screen}', (x.aggregate && g.pageOf(t.context, x.aggregate, x.id)) || '/'); });
     // the product takes milliseconds; the picture takes its time, and hurries when it falls behind
-    const pace: Record<string, number> = { act: 620, ask: 520, command: 950, refused: 1900, event: 850, fire: 1500, react: 1150, list: 380, read: 420, odd: 420 };
+    const pace: Record<string, number> = { act: 620, ask: 520, command: 950, refused: 1900, event: 850, fire: 1500, react: 1150, list: 380, read: 420, check: 700, odd: 420 };
     const settled = (s: Step) => mode === 'recorded' || Date.now() - s.s > 350;
-    const tick = () => { let wait = 120; const next = all[shown]; if (playing && next && settled(next)) { shown++; wait = pace[next.kind]! / speed / (mode === 'live' ? Math.max(1, (all.length - shown) / 9) : 1); } timer = setTimeout(tick, wait); }; tick();
+    let last = 0; const tick = () => { let wait = 120; const next = all[shown]; if (playing && next && settled(next)) { shown++; last = Date.now(); wait = pace[next.kind]! / speed / (mode === 'live' ? Math.max(1, (all.length - shown) / 9) : 1); } else if (playing && !next && t && !t.outcome && !asking && Date.now() - last > 600 / speed) { last = Date.now(); void tell('/play/step'); } timer = setTimeout(tick, wait); }; tick();
     onDestroy(() => { clearTimeout(timer); es?.close(); });
     const now = $derived(all[shown - 1]), story = $derived(now ? stories[now.story] : undefined);
     const rootOf = (i: number): string | undefined => { for (let s = stories[i]; s; s = s.cause !== undefined ? stories[s.cause] : undefined) if (s.root) return s.root; return undefined; };
@@ -60,11 +84,14 @@
     const rest = $derived(!all[shown] || (all[shown]!.kind === 'act' && all[shown]!.story !== now?.story));
     const waits = $derived.by(() => { const names = new Set(asOf?.waiting.map(w => w.reaction)); return new Set([...g.commands.keys()].filter(id => names.has(g.items.get(id)!.name))); });
     const event = $derived(mode === 'live' && now && (now.kind === 'event') ? now.m : null);
-    const clear = () => { reader = blank(); shown = 0; tab = null; firing = null; refused = ''; refresh(); if (mode === 'live') void fetch('/log', { method: 'DELETE' }); };
+    const clear = () => { fresh(); tab = null; firing = null; refused = ''; refresh(); if (mode === 'live') void fetch('/log', { method: 'DELETE' }); };
 </script>
-{#if mode === 'none'}<p class="empty">Nothing runs here, and there is no recording of {g.p.title}. Start the stage with ./run.sh.</p>
+{#if mode === 'none'}<p class="empty">{g.p.title} doesn’t run here. Start it beside its model with <code>tarol-lens live</code>.</p>
 {:else}<div class="live">
-    <section class="product">{#if mode === 'live'}<iframe src={url} title="The running product"></iframe>{:else if frame}<img src={frame} alt="The product at this step" />{/if}</section>
+    <section class="product">
+        {#if mode === 'live' && g.p.model.contexts.some(c => c.tests.length)}{#if t}<Playing {g} {t} {at} over={!!t.outcome && caught} held={!playing} {next} again={() => { play(t!.context, t!.test); }} {back} />{:else if listed}<Tests {g} {results} {done} {play} all={() => { done = [0, g.p.model.contexts.reduce((n, c) => n + c.tests.length, 0)]; void tell('/play/all').then(() => { done = null; }); }} close={() => { listed = false; }} />{:else}<div class="offer"><button onclick={() => { listed = true; }}>Play a test of the model</button></div>{/if}{/if}
+        {#if mode === 'live' && !g.p.page}<p class="empty">This product has no page in its tarol-lens.json: play its tests, or use its API.</p>
+        {:else if mode === 'live'}{#key `${address} ${seen?.i ?? ''}`}<iframe src={address} title="The running product"></iframe>{/key}{:else if frame}<img src={frame} alt="The product at this step" />{/if}</section>
     <section class="behind">
         {#if current}<StageBar stage={current} {ask} readonly={mode !== 'live'} />{/if}
         {#each problems as p (p)}<p class="note">{p}</p>{/each}
@@ -80,7 +107,7 @@
         {#if asOf}<Tray stage={asOf} {ask} readonly={mode !== 'live'} />{/if}
     </section>
     <footer>
-        <div class="ctl"><button class="go" onclick={() => { if (!playing || shown < all.length) playing = !playing; else { shown = 0; playing = true; } }} aria-label={playing && shown < all.length ? 'Pause' : 'Play'}><svg viewBox="0 0 20 20" width="18" height="18">{#if playing && shown < all.length}<rect x="4" y="3" width="4" height="14" /><rect x="12" y="3" width="4" height="14" />{:else}<path d="M5 3l12 7-12 7z" />{/if}</svg></button>
+        <div class="ctl"><button class="go" onclick={() => { if (!playing || goes) playing = !playing; else { shown = 0; playing = true; } }} aria-label={playing && goes ? 'Pause' : 'Play'}><svg viewBox="0 0 20 20" width="18" height="18">{#if playing && goes}<rect x="4" y="3" width="4" height="14" /><rect x="12" y="3" width="4" height="14" />{:else}<path d="M5 3l12 7-12 7z" />{/if}</svg></button>
             <select aria-label="Speed" bind:value={speed}><option value={0.5}>½×</option><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></select>
             {#if mode === 'live'}<button onclick={clear}>Clear</button>{:else}<span class="tag">Recording of a real run</span>{/if}
             <button class:on={tab === 'model'} disabled={!shown} onclick={() => { tab = tab === 'model' ? null : 'model'; }}>Model test</button><button class:on={tab === 'browser'} disabled={!shown} onclick={() => { tab = tab === 'browser' ? null : 'browser'; }}>Browser test</button>
