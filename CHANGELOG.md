@@ -20,6 +20,7 @@ A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs 
 - *Product and model agree* no longer reports a difference for what was there before the page was opened, for what follows from it, or for what C#
   decides: the page names what it did not compare, and why. A refusal such as `InvoiceState.NotAllowed` counts as agreement, and a refused
   second click is no longer held against the first. A reaction whose cause the page didn't see is shown once.
+- What the product sends to a system outside scrolls in itself when it is long, such as a prompt: the answers stay in sight.
 
 ### In 0.8.0-beta.9
 
