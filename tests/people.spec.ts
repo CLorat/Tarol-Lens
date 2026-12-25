@@ -3,11 +3,12 @@ import { test, expect, type Lens } from './lens';
 const lens = process.env['LENS'] ?? 'http://127.0.0.1:4800', viewer = lens.replace('127.0.0.1', 'lens.localhost'), port = Number(new URL(lens).port) + 1;
 const log = async () => (await (await fetch(`${lens}/log`)).json()) as { n: number; t: string; [k: string]: any }[];
 
-/** Ada brings a bike back after two hours, and the payment service is asked for the money. */
-async function asked(l: Lens) {
+/** Ada brings a bike back after two hours; `asked`: and the payment service is asked for the money. */
+async function returned(l: Lens) {
     const ada = await l.as('ada'); await ada.getByRole('button', { name: 'Start rental', exact: true }).click(); await ada.getByRole('dialog').getByRole('textbox', { name: /^Bike/ }).fill(`W-${Math.random().toString(36).slice(2, 8)}`); await ada.getByRole('dialog').getByRole('button', { name: 'Start rental', exact: true }).click(); await l.recorded('Started');
-    await l.later(2); await l.reload(ada); await ada.getByRole('button', { name: 'Actions', exact: true }).click(); await ada.getByRole('menuitem', { name: 'Return bike' }).click(); await ada.getByRole('dialog').getByRole('button', { name: 'Return bike', exact: true }).click(); await l.recorded('Returned'); await l.run('IssueInvoice'); await l.recorded('Issued'); await l.run('effect:collect-payment'); await l.asked('payments', 'Collect a payment');
+    await l.later(2); await l.reload(ada); await ada.getByRole('button', { name: 'Actions', exact: true }).click(); await ada.getByRole('menuitem', { name: 'Return bike' }).click(); await ada.getByRole('dialog').getByRole('button', { name: 'Return bike', exact: true }).click(); await l.recorded('Returned');
 }
+async function asked(l: Lens) { await returned(l); await l.run('IssueInvoice'); await l.recorded('Issued'); await l.run('effect:collect-payment'); await l.asked('payments', 'Collect a payment'); }
 
 test('ada rents, sam takes it back, the payment service collects', async ({ page, lens: l }) => {
     await page.setViewportSize({ width: 1600, height: 950 }); await page.goto(`${viewer}/#rentals-live`); await page.getByLabel('Speed').selectOption('4'); const cast = page.locator('.cast'), of = (n: string) => page.frameLocator(`iframe[title="The running product, ${n}"]`), bike = `V-${Math.random().toString(36).slice(2, 8)}`;
@@ -19,7 +20,7 @@ test('ada rents, sam takes it back, the payment service collects', async ({ page
     await of('sam').getByRole('button', { name: 'Actions' }).click(); await of('sam').getByRole('menuitem', { name: 'Return bike' }).click(); await of('sam').getByRole('dialog').getByRole('button', { name: 'Return bike', exact: true }).click(); await l.recorded('Returned');
     const all = await log(); expect(all.findLast(m => m.t === 'event' && String(m['type']).endsWith('+Returned'))!['who']).toBe('User:sam'); expect(new Set(all.filter(m => m.t === 'act' && m['by']).map(m => m['by']))).toEqual(new Set(['ada', 'sam']));
     await l.run('IssueInvoice'); await l.recorded('Issued'); await l.run('effect:collect-payment'); await l.asked('payments', 'Collect a payment');
-    // the call waits for the hand, and says so where it can be answered; until then the host's one worker does nothing else
+    // the call waits for the hand, and says so where it can be answered
     await page.getByRole('button', { name: 'Answer it' }).click(); await expect(cast.getByLabel('1 waiting')).toBeVisible();
     // the newest call: tests before this one have left calls of their own
     const pay = page.locator('.outside > ul > li').first(); await expect(pay).toContainText('amount 6'); await pay.getByRole('button', { name: 'Accepted', exact: true }).click(); await expect(pay).toContainText('Answered “Accepted”');
@@ -34,11 +35,25 @@ test('somebody without the role is refused, and the log says who it was', async 
     const ben = await l.as('ben'), r = await ben.evaluate(async () => (await fetch('/api/invoices', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer dev:ben:rider' }, body: '{"rental":"0193f5a0-0000-7000-8000-000000000009","amount":6}' })).status); expect(r).toBe(403); await l.refused('Auth.Forbidden');
     expect((await log()).findLast(m => m.t === 'response' && m['status'] === 403)!['by']).toBe('ben'); await expect(l.as('eve')).rejects.toThrow('eve is not on the stage: ada, ben, sam, mo are.');
 });
-test('a test does not start while the worker waits for somebody outside', async ({ page, lens: l }) => {
+test('a test does not start while the product waits for somebody outside', async ({ page, lens: l }) => {
     await asked(l);
     await page.goto(`${viewer}/#rentals-live`); await page.getByRole('button', { name: 'Play a test of the model' }).click(); await page.locator('.testlist li button').first().click(); await expect(page.getByRole('alert')).toContainText('still waits for Payment service to answer');
     // the line is cut: the attempt failed, and the work waits to be tried again
     await l.hangUp('payments'); expect((await l.waits('effect:collect-payment')).reaction).toBe('effect:collect-payment');
+    // and it is, once its pause is over
+    await l.run('effect:collect-payment'); await l.asked('payments', 'Collect a payment'); await l.answer('payments', 'Accepted'); await expect.poll(async () => (await l.waiting()).filter(w => w.reaction === 'effect:collect-payment').length).toBe(0);
+});
+test('everything else goes on while calls wait', async ({ page, lens: l }) => {
+    const calls = async (running: boolean) => (await l.waiting()).filter(w => w.reaction === 'effect:collect-payment' && !!w.running === running).length, bikes = 6;
+    for (let n = 0; n < bikes; n++) { await returned(l); await l.run('IssueInvoice'); await l.recorded('Issued'); } await expect.poll(() => calls(false)).toBe(bikes);
+    // all are asked for at once: four of the same run, the others wait for room, and "Run all" waits for none of them
+    const before = Date.now(); await l.runAll(); expect(Date.now() - before).toBeLessThan(10_000); await expect.poll(() => calls(true)).toBe(4);
+    // another reaction runs meanwhile
+    await returned(l); await l.run('IssueInvoice'); await l.recorded('Issued');
+    await page.goto(`${viewer}/#rentals-live`); const more = page.locator('.tray li').filter({ hasText: 'as soon as there is room beside the running ones' }); await expect(more).toHaveCount(2); expect(await calls(true)).toBe(4);
+    // one is answered: the next gets its place
+    await l.answer('payments', 'Accepted'); await expect(more).toHaveCount(1); await expect.poll(() => calls(true)).toBe(4);
+    for (let n = 1; n < bikes; n++) await l.answer('payments', 'Accepted'); await expect.poll(() => calls(true)).toBe(0); expect(await calls(false)).toBe(1);
 });
 test('what happens to an invoice from before is said in the recording, not left out', async ({ page, lens: l }) => {
     await asked(l); await l.answer('payments', 'Accepted'); await page.goto(`${viewer}/#rentals-live`); await page.getByRole('button', { name: 'Clear' }).click(); await page.locator('.cast').getByRole('button', { name: 'Payment service' }).click();

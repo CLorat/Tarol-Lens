@@ -18,9 +18,9 @@ export class Lens {
     ask(m: Record<string, unknown>) { return this.tell('/ask', m); }
     private async does(m: Record<string, unknown>) { const a = await this.ask(m); if (!a.ok) throw new Error(`The host did not do “${m['what']}”: ${a.why}`); }
     /** What waits on the host because of this test's events. */
-    async waiting() { const l = await this.all(), mine = new Set(l.filter(m => m.n > this.began && m.t === 'event').map(m => m['id'])); return ((l.findLast(m => m.t === 'state')?.['waiting'] ?? []) as { id: string; reaction: string; dueAt: string; timer: boolean }[]).filter(w => mine.has(w.id)); }
+    async waiting() { const l = await this.all(), mine = new Set(l.filter(m => m.n > this.began && m.t === 'event').map(m => m['id'])); return ((l.findLast(m => m.t === 'state')?.['waiting'] ?? []) as { id: string; reaction: string; dueAt: string; timer: boolean; running?: boolean }[]).filter(w => mine.has(w.id)); }
     /** This reaction waits, because of something this test did. */
-    async waits(reaction: string) { await expect.poll(async () => (await this.waiting()).map(w => w.reaction), { message: `${reaction} should wait`, timeout: 8000 }).toContain(reaction); return (await this.waiting()).find(w => w.reaction === reaction)!; }
+    async waits(reaction: string) { let work: Awaited<ReturnType<Lens['waiting']>>[number] | undefined; await expect.poll(async () => { work = (await this.waiting()).find(w => w.reaction === reaction && !w.running); return work?.reaction; }, { message: `${reaction} should wait`, timeout: 8000 }).toBe(reaction); return work!; }
 
     /** The host recorded this event, after everything asked for so far. */
     recorded(event: string) { return this.next(`record ${event}`, m => m.t === 'event' && name(m) === event); }
@@ -31,7 +31,7 @@ export class Lens {
 
     /** A person comes back later, and the page reads again: after it has finished what it was doing, or it would come back to the wrong page. */
     async reload(page: Page) {
-        await expect.poll(async () => { const all = (await this.all()).filter(m => m.n > this.began && (m.t === 'request' || m.t === 'response' || m.t === 'act')), l = all.slice(Math.max(0, all.findLastIndex(m => m.t === 'act'))); return l.filter(m => m.t === 'request').length === l.filter(m => m.t === 'response').length && Date.now() - (l.at(-1)?.['s'] ?? 0) > 300; }, { message: 'the page should come to rest', timeout: 8000, intervals: [100] }).toBe(true);
+        await expect.poll(async () => { const all = (await this.all()).filter(m => m.n > this.began && (m.t === 'request' || m.t === 'response' || m.t === 'act')), l = all.slice(Math.max(0, all.findLastIndex(m => m.t === 'act'))); const answered = new Set(l.filter(m => m.t === 'response').map(m => m['trace'])); return l.every(m => m.t !== 'request' || answered.has(m['trace'])) && Date.now() - (l.at(-1)?.['s'] ?? 0) > 300; }, { message: 'the page should come to rest', timeout: 8000, intervals: [100] }).toBe(true);
         await page.reload();
     }
 
