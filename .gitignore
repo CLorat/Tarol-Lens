@@ -6,3 +6,9 @@ app/public/data/
 app/starts.json
 recordings/
 test-results/
+npm/dist/
+npm/LICENSE
+npm/NOTICE
+npm/THIRD-PARTY-NOTICES.txt
+artifacts/
+npm/skills/

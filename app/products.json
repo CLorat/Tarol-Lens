@@ -1,5 +1,0 @@
-{
-    "rentals": { "repo": "Tarol-Language", "model": "examples/rentals/model", "title": "Rentals", "csharp": true, "openapi": "examples/rentals/ui/openapi.json" },
-    "workbook": { "repo": "Tarol-Workbook", "model": "model", "title": "Workbook", "csharp": true, "openapi": "ui/openapi.json" },
-    "atlas": { "repo": "Tarol-Atlas", "model": "model", "title": "Atlas", "csharp": false }
-}

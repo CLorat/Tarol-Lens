@@ -80,7 +80,7 @@ function shelves(boxes: Box[], n: number) {
 }
 
 // ---- the flow: who starts what, what happens, what follows by itself, what everyone then sees ----
-export interface FlowOptions { data: boolean; reads: boolean; checks: boolean; max?: number }
+export interface FlowOptions { data: boolean; reads: boolean; checks: boolean; max?: number; /** Systems outside that were seen at work: asked after an event, or sending what a command then does. */ outside?: { system: string; title: string; after?: string; what: string; before?: string }[] }
 export function flowPicture(g: Graph, start: string, o: FlowOptions): Picture {
     const cards = new Map<string, Card>(), wires: Wire[] = [], queue: string[] = [], max = o.max ?? 26, touched = new Map<string, Set<string>>();
     let left = 0, leftAt = '';
@@ -147,6 +147,11 @@ export function flowPicture(g: Graph, start: string, o: FlowOptions): Picture {
         if (o.data) for (const e of events) for (const r of e.rows) { const k = r.id === '@to' ? 'state' : r.id; if (cols.some(x => x.name === k)) wire([e.id, `r:${r.id}`], [id, `r:${k}`], r.right!); }
         else for (const e of events) wire([e.id, 'out'], [id, 'in'], 'list');
         for (const s of g.screensOf(l.name, c.name)) { if (!cards.has(s)) cards.set(s, card({ id: s, ref: s, kind: 'screen', title: g.items.get(s)!.labels['en'] ?? g.items.get(s)!.name, sub: 'Screen', rows: [], w: 168, h: 50, shape: 'chip' })); wire([id, 'out'], [s, 'in'], 'list'); }
+    }
+    for (const x of o.outside ?? []) {
+        const id = `sys:${x.system}`; if (!cards.has(x.after ?? x.before!)) continue;
+        if (!cards.has(id)) cards.set(id, card({ id, kind: 'sys', title: x.title, sub: 'outside the product', rows: [], w: 212, h: 54, shape: 'chip' }));
+        wire(x.after ? [x.after, 'out'] : [id, 'out'], x.after ? [id, 'in'] : [x.before!, 'in'], 'react', { exec: true, label: x.what });
     }
     if (left) { cards.set('more', card({ id: 'more', kind: 'more', title: `${left} more steps follow`, rows: [], w: 190, h: 50, shape: 'chip' })); if (leftAt) wire([leftAt, 'out'], ['more', 'in'], 'react', { exec: true, dashed: true }); }
     const all = [...cards.values()];

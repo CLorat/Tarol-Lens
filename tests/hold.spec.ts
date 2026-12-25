@@ -37,10 +37,10 @@ test('lists that stand still show what they knew', async ({ page, lens }) => {
     await lens.updateLists(); await expect.poll(() => invoices(page, b)).toBe(1);
 });
 test('workers that are let run do it by themselves', async ({ page, lens }) => {
-    await lens.holdWork(false); await start(page, lens, bike()); await lens.later(2); await giveBack(page, lens); await lens.recorded('Issued');
+    await lens.always('payments', 'Accepted'); await lens.holdWork(false); await start(page, lens, bike()); await lens.later(2); await giveBack(page, lens); await lens.recorded('Issued');
     await lens.later(25); await expect.poll(async () => (await lens.waiting()).length).toBe(0); // the timer finds the bike back and changes nothing
 });
 test('all that is due, and what follows', async ({ page, lens }) => {
-    const b = bike(); await start(page, lens, b); await lens.later(2); await giveBack(page, lens); await lens.later(25); await lens.runAll();
+    await lens.always('payments', 'Accepted'); const b = bike(); await start(page, lens, b); await lens.later(2); await giveBack(page, lens); await lens.later(25); await lens.runAll();
     expect(await lens.waiting()).toEqual([]); await expect.poll(() => invoices(page, b)).toBe(1);
 });

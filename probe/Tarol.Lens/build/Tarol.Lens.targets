@@ -1,0 +1,7 @@
+<Project>
+  <!-- A Debug build starts with the lens' hook (it does nothing without TAROL_LENS_URL). In the host's own runtime configuration rather than in
+       DOTNET_STARTUP_HOOKS: that variable also reaches "dotnet run", which doesn't have this assembly and stops. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug' and '$(TarolLens)' != 'false'">
+    <RuntimeHostConfigurationOption Include="STARTUP_HOOKS" Value="Tarol.Lens" />
+  </ItemGroup>
+</Project>

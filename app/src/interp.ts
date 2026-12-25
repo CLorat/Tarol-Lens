@@ -300,7 +300,7 @@ export class World {
         for (const e of a.entities) fields[e.collection] = [];
         return { id: `${a.name}#${n}`, ctx, type: a.name, state: a.states.find(s => s.initial)?.name ?? null, fields, version: 0 };
     }
-    exec(ctx: string, name: string, given: Rec, o: { user?: string; target?: string; cause?: Fact } = {}): Run {
+    exec(ctx: string, name: string, given: Rec, o: { user?: string; target?: string; cause?: Fact; /** What they may is decided by these roles; without them nobody asks. */ claims?: string[] } = {}): Run {
         const c = this.ctx(ctx), cmd = this.command(ctx, name), a = this.agg(ctx, cmd.aggregate), user = o.user ?? 'system';
         const input: Rec = {};
         for (const f of cmd.inputs) input[f.name] = given[f.name] ?? (f.type.kind === 'list' && !f.type.optional ? [] : null);
@@ -309,6 +309,7 @@ export class World {
         const check = (k: Check['kind'], n: string, ok: boolean, more: Partial<Check> = {}) => { run.checks.push({ kind: k, name: n, ok, ...more }); return ok; };
         try {
             if (cmd.inCode || cmd.does || cmd.loads) throw new NeedsCode(`${name} is implemented in C#`);
+            if (o.claims) this.allow(c, name, o.claims);
             const names = new Map<string, Value>([['input', input]]);
             const reads = new Map<string, Instance | null>();
             for (const r of cmd.reads) {
@@ -337,6 +338,7 @@ export class World {
             run.target = self.id;
             // a creation reads its inputs, not a state it doesn't have yet
             if (cmd.kind !== 'create') scope.self = self;
+            if (o.claims) this.allow(c, name, o.claims, scope);
             if (a.frozen && !cmd.unfreezes && cmd.kind !== 'create' && self.state) {
                 const err = this.errorOf(a.frozen.error);
                 if (!check('frozen', a.frozen.states.join(', '), !a.frozen.states.includes(self.state), { error: err.errorName, note: `not in ${a.frozen.states.join(', ')}` })) throw err;
@@ -379,6 +381,13 @@ export class World {
             if (e instanceof Refused) { run.error = { name: e.errorName, code: e.code }; return run; }
             throw e;
         }
+    }
+    /** Whether these roles may run a command: first at all, then with what it is about. */
+    private allow(c: ContextIR, command: string, claims: string[], about?: Scope) {
+        const grants = c.roles.filter(r => claims.includes(r.claim)).flatMap(r => r.grants.filter(g => g.action === 'execute' && g.targets.some(t => t.kind === 'command' && t.name === command)));
+        if (!grants.length) throw new Refused('Auth.Forbidden', 'Forbidden');
+        if (!about || grants.some(g => !g.condition || this.eval(g.condition, about) === true)) return;
+        const own = grants.find(g => g.error)?.error; throw own ? this.errorOf(own) : new Refused('Auth.Forbidden', 'Forbidden');
     }
     private apply(c: ContextIR, a: AggregateIR, self: Instance, ev: EventIR, data: Rec, entity: EntityIR | undefined, at: Value | undefined, _f: Fact) {
         self.version++;
@@ -461,13 +470,20 @@ export class World {
         const fail = (why: string) => ({ ok: false, why });
         const value = (v: { literal?: LiteralIR; binding?: string; items?: { literal?: LiteralIR; binding?: string }[] }): Value => v.items ? v.items.map(x => value(x)) : v.literal ? literal(v.literal) : bound.get(v.binding!) ?? v.binding!;
         try {
-            for (const s of t.steps) switch (s.kind) {
+            // `waits` and `runs` are words of the language after 0.8.0-beta.8
+            for (const s of t.steps as (TestIR['steps'][number] | { kind: 'waits' | 'runs'; command: string })[]) switch (s.kind) {
+                case 'waits': if (!this.pending.some(p => p.command === s.command && p.at <= this.now)) return fail(`${s.command} does not wait`); break;
+                case 'runs': {
+                    since = []; drained = true; const due = this.pending.filter(p => p.command === s.command && p.at <= this.now).length; if (!due) return fail(`${s.command} does not wait`); on?.(null, `then runs ${s.command}`);
+                    for (let n = 0; n < due; n++) { const r = this.next(s.command)!; if (r.error) return fail(`the reaction ${s.command} answered ${r.error.name}`); since.push(...r.facts); on?.(r, 'reaction'); }
+                    break;
+                }
                 case 'given': case 'when': {
                     if (s.time) this.now = parseTime(s.time);
                     const cmd = this.command(ctx, s.command);
                     const target = s.target ? bound.get(s.target) : latest.get(cmd.aggregate);
                     drained = false;
-                    last = this.exec(ctx, s.command, Object.fromEntries(s.values.map(v => [v.field, value(v)])), { user: s.user ?? 'system', ...(target ? { target } : {}) });
+                    last = this.exec(ctx, s.command, Object.fromEntries(s.values.map(v => [v.field, value(v)])), { user: s.user ?? 'system', ...(target ? { target } : {}), ...((s as { claims?: string[] }).claims ? { claims: (s as { claims?: string[] }).claims! } : {}) });
                     since = last.facts;
                     on?.(last, s.kind);
                     if (last.error && s.kind === 'given') return fail(`given ${s.command} answered ${last.error.name}`);
