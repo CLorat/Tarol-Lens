@@ -105,6 +105,7 @@ marks what the language can't say. After a test played, a recording starts `from
 | `systems.payments.address is the name of a variable …` | the address or the secret itself stands in the file; write the variable's name |
 | `The product has no webhook “payments”` | the host maps none for that sender: `[Webhook("payments", …)]` and `MapChanges()` or `MapModules()` |
 | `nobody could read … 403` | the model's roles don't allow anybody of the test to read it |
+| *n changes not compared* in `live` | not a difference: it was there before the page was opened, or C# decides it. A test compares everything |
 | everybody on the stage is the same person | `page.as` is set, and the page doesn't read it: leave it out |
 | a test fails here and passes in .NET | what only the host has: sign-in, a policy, a reaction, a list, JSON. Watch it with `live` |
 

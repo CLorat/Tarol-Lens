@@ -35,6 +35,13 @@ test('somebody without the role is refused, and the log says who it was', async 
     const ben = await l.as('ben'), r = await ben.evaluate(async () => (await fetch('/api/invoices', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer dev:ben:rider' }, body: '{"rental":"0193f5a0-0000-7000-8000-000000000009","amount":6}' })).status); expect(r).toBe(403); await l.refused('Auth.Forbidden');
     expect((await log()).findLast(m => m.t === 'response' && m['status'] === 403)!['by']).toBe('ben'); await expect(l.as('eve')).rejects.toThrow('eve is not on the stage: ada, ben, sam, mo are.');
 });
+test('what was there before the page was opened is not held against the product', async ({ page, lens: l }) => {
+    await returned(l); await l.waits('IssueInvoice'); await page.goto(`${viewer}/#rentals-live`); await page.getByLabel('Speed').selectOption('4'); await l.run('IssueInvoice'); await l.recorded('Issued');
+    const left = page.locator('.ctl .left'); await expect(left).toHaveText('1 change not compared. IssueInvoice: it follows from something that happened before', { timeout: 15_000 }); await expect(page.locator('.agree')).toHaveCount(0);
+    // nothing stays behind for the next test: its "Run all" would take this payment along
+    await l.run('effect:collect-payment'); await l.asked('payments', 'Collect a payment'); await l.answer('payments', 'Accepted'); await expect.poll(async () => (await l.waiting()).filter(w => w.reaction === 'effect:collect-payment').length).toBe(0);
+});
+
 test('a test does not start while the product waits for somebody outside', async ({ page, lens: l }) => {
     await asked(l);
     await page.goto(`${viewer}/#rentals-live`); await page.getByRole('button', { name: 'Play a test of the model' }).click(); await page.locator('.testlist li button').first().click(); await expect(page.getByRole('alert')).toContainText('still waits for Payment service to answer');

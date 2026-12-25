@@ -145,7 +145,8 @@
             <select aria-label="Speed" bind:value={speed}><option value={0.5}>½×</option><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></select>
             {#if mode === 'live'}<button onclick={clear}>Clear</button>{:else}<span class="tag">Recording of a real run</span>{/if}
             <button class:on={tab === 'model'} disabled={!shown} onclick={() => { tab = tab === 'model' ? null : 'model'; }}>Model test</button><button class:on={tab === 'browser'} disabled={!shown} onclick={() => { tab = tab === 'browser' ? null : 'browser'; }}>Browser test</button>
-            {#if verdict?.of}<span class="agree" class:no={verdict.differs.length} title={verdict.differs.join('\n')}>{verdict.differs.length ? verdict.differs[0] : `Product and model agree: ${verdict.same} of ${verdict.of}`}</span>{/if}</div>
+            {#if verdict?.left.length}<span class="left" title={verdict.left.join('\n')}>{verdict.left.length} change{verdict.left.length > 1 ? 's' : ''} not compared. {verdict.left[0]}{verdict.left.length > 1 ? ' …' : ''}</span>{/if}
+                {#if verdict?.of}<span class="agree" class:no={verdict.differs.length} title={verdict.differs.join('\n')}>{verdict.differs.length ? verdict.differs[0] : `Product and model agree: ${verdict.same} of ${verdict.of}`}</span>{/if}</div>
         <Lanes {all} {stories} {shown} {names} pick={i => { shown = i; playing = false; }} />
     </footer>
 </div>{/if}

@@ -11,7 +11,7 @@ import { standIns } from '../app/src/standins.ts';
 import { Play, testsOf, type Result } from '../server/player.ts';
 import { attached, freePort, Running } from '../server/product.ts';
 import { routesOf } from '../server/project.ts';
-import { Stage } from '../server/stage.ts';
+import { Stage, type Message } from '../server/stage.ts';
 
 const root = process.cwd(), folder = `${root}/../Tarol-Language/examples/rentals/model`, dll = 'dotnet demo/Rentals.Live/bin/Debug/net11.0/Rentals.Live.dll --Logging:LogLevel:Default=Warning', probe = `${root}/npm/dist/probe/Tarol.Lens.dll`;
 const files = (await loadFolder(folder)).files.map(path => ({ path, text: readFileSync(`${folder}/${path}`, 'utf8') })), { model } = await loadFolder(folder);
@@ -55,6 +55,18 @@ test('the lens compares what the product recorded with the model, and notices an
     const other = read(await changed([], t => t.replace(/fee <- 50/g, 'fee <- 60'))); assert.match(other.differs.join(), /MarkedOverdue: fee is 50, the model says 60/);
     // whom the lens signed in as what is asked of the model too
     assert.deepEqual(read(model, { rita: ['rider'] }).differs, []); assert.match(read(model, { rita: ['mechanic'] }).differs.join(), /the model does not record Started \(Forbidden\)/);
+});
+test('what was there before the lens looked, and what follows from it, is not compared, and said', async () => {
+    const from = stage.log.length; await play(model, ['TheWrittenInvoiceIsPaidOnce']); const log = stage.log.slice(from).filter(m => m.t !== 'test'); // as if somebody had done it by hand
+    const read = (m: ModelIR, seen: Message[]) => { const g = new Graph({ key: 'rentals', title: 'Rentals', model: m, files: [], at: {}, uses: [], steps: {}, history: [], coverage: { total: 0, pass: 0, code: 0, hits: {}, results: {} }, csharp: {} } as Project), r = new Reader(g, routesOf(m)); for (const x of seen) r.add(x as never); return { ...compare(g, r.steps.sort((a, b) => a.when - b.when), standIns), steps: r.steps }; };
+    /** What a page sees that is opened after this change. */
+    const after = (change: string) => log.slice(log.findIndex(m => m.t === 'span' && m['tags']['tarol.change'] === change) + 1);
+    const whole = read(model, log); assert.deepEqual([whole.differs, whole.left], [[], []]); assert.ok(whole.of >= 4, `compared ${whole.of}`);
+    const rented = read(model, after('StartRental')); assert.deepEqual(rented.differs, []); assert.match(rented.left[0]!, /^ReturnBike: its Rental was there before$/); assert.match(rented.left[1]!, /^IssueInvoice: it follows from Returned, which was not compared$/); assert.match(rented.left[2]!, /^SettleInvoice: its Invoice began in a change that was not compared$/);
+    const returned = read(model, after('ReturnBike')); assert.deepEqual(returned.differs, []); assert.match(returned.left[0]!, /^IssueInvoice: it follows from something that happened before$/);
+    assert.ok(!returned.steps.some(s => s.sub?.endsWith('changes nothing')), 'a reaction that recorded something is not shown as one that did not');
+    // what was seen from its beginning is compared as before
+    const other = read(await changed([], t => t.replace('amount <- event.amountDue', 'amount <- event.amountDue + 1')), log); assert.match(other.differs.join(), /Issued: amount is/);
 });
 test('the probe stays out of a host in production, and away from another machine', async () => {
     for (const [env, why] of [[{ ASPNETCORE_ENVIRONMENT: 'Production', DOTNET_ENVIRONMENT: 'Production', ConnectionStrings__Rentals: 'Host=127.0.0.1;Port=1;Username=x;Database=x' }, /not attached: .*Development/], [{ TAROL_LENS_URL: 'http://192.0.2.1:4800' }, /not attached: .*(127\.0\.0\.1|this machine|loopback)/i]] as const) {

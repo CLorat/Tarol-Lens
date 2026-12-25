@@ -176,6 +176,11 @@ And without any test: the page runs the same commands in the lens' interpreter a
 event by event and value by value. With the overdue fee changed in the model it reports
 `MarkedOverdue: fee is 50, the model says 60`. **[verified]** Rules in C# need a stand-in there (`ridePrice` has one).
 
+The interpreter starts from nothing. What was there before the page was opened (a product's example data, a rental of yesterday), what
+follows from it, and what C# decides without a stand-in **is not compared, and the page says so** with the reason instead of a difference.
+A test has a tenant of its own, so there nothing was there before, and everything counts. **[verified]** by `tests/player.test.ts` and
+`tests/people.spec.ts`; Workbook showed it, where every checklist comes from the example data.
+
 ## What the first run showed
 
 * A rental's page asks for `StationRentals` as a rider and gets a 403 each time, and asks for a photo that isn't there (404).

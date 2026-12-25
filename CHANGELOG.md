@@ -17,6 +17,9 @@ A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs 
   hand in a pane stays who they are.
 - While a call to a system outside waits for its answer, everything else goes on, and *Run all that is due* no longer stops at it. Four calls of the
   same effect run at once, a fifth says that it waits for room.
+- *Product and model agree* no longer reports a difference for what was there before the page was opened, for what follows from it, or for what C#
+  decides: the page names what it did not compare, and why. A refusal such as `InvoiceState.NotAllowed` counts as agreement, and a refused
+  second click is no longer held against the first. A reaction whose cause the page didn't see is shown once.
 
 ### In 0.8.0-beta.9
 

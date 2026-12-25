@@ -1,6 +1,6 @@
 // What a running product says (the browser's agent, the host's probe), read as steps of the model.
 import { nameFor, spaced, type Graph } from './model';
-import { World, Time, type StandIns, type Value } from './interp';
+import { World, Time, NeedsCode, type Run, type StandIns, type Value } from './interp';
 import type { AggregateIR, CommandIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 export interface Msg { n: number; s: number; t: string; at: number | string; [k: string]: any }
 export type StepKind = 'act' | 'ask' | 'command' | 'refused' | 'event' | 'fire' | 'react' | 'list' | 'read' | 'check' | 'call' | 'reply' | 'send' | 'odd';
@@ -102,7 +102,7 @@ export class Reader {
             const outcome = m['tags']['tarol.outcome'] as string, refused = !['committed', 'replayed'].includes(outcome), why = cause !== undefined ? `${click !== undefined ? 'let go' : 'by itself'}, because of ${this.steps[cause]!.title}` : mine[0] ? `${ref ? '' : 'written by hand, '}by ${actor(mine[0]['who'])}` : refused ? 'is refused' : outcome === 'replayed' ? 'knows this message already: nothing happens twice' : 'changes nothing';
             // a reaction can start before the span of the change that caused it has closed: it still comes after every event of that change
             const causeOf = cause !== undefined ? this.steps[cause]!.of : undefined, when = Math.max(+m.at, ...this.steps.filter(x => x.kind === 'event' && causeOf !== undefined && x.of === causeOf).map(x => x.when + .005));
-            if (cause !== undefined) this.ran.add(`${mine[0]!['causation']} ${named}`);
+            if (mine[0]?.['causation']) this.ran.add(`${mine[0]['causation']} ${named}`);
             this.put({ when, kind: cause !== undefined ? 'react' : 'command', ...(ref ? { ref } : {}), ...(like ? { like } : {}), ...(click !== undefined ? { alone: true } : {}), title: named, sub: why, ms: m['ms'], story, lane: product, m });
             mine.forEach((e, i) => {
                 const id = this.eventId(e['type']), ev = this.g.events.get(id); this.seenEvents.set(e['id'], this.steps.length);
@@ -163,11 +163,13 @@ export class Reader {
 }
 
 // ---- the same steps in the model's interpreter: do product and model agree? ----
-export interface Verdict { same: number; of: number; differs: string[] }
+/** `left`: what could not be compared, and why. The model starts from nothing: it can't know what was there before the lens looked, nor what C# decides. */
+export interface Verdict { same: number; of: number; differs: string[]; left: string[] }
 /** The values of an "as if" event that differ from the event it copies. */
 const changed = (was: Record<string, unknown>, is: Record<string, unknown>) => Object.entries(is).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k]));
 export function compare(g: Graph, steps: Step[], standIns: StandIns, people: Record<string, string[]> = {}): Verdict {
-    const w = new World(g.p.model, standIns), ids = new Map<string, string>(), out: Verdict = { same: 0, of: 0, differs: [] }; let who = 'someone';
+    const w = new World(g.p.model, standIns), ids = new Map<string, string>(), out: Verdict = { same: 0, of: 0, differs: [], left: [] }; let who = 'someone';
+    /** The changes that were left out: what follows from them can't be compared either. */ const lost = new Set<number>();
     const time = (s: Step) => { const e = steps.find(x => x.of === s.m.n); return e ? Date.parse(String(e.m.at)) : s.m['now'] ? Date.parse(s.m['now']) : w.now; };
     const agree = (a: Value | undefined, b: unknown): boolean => a instanceof Time ? typeof b === 'string' && Math.abs(Date.parse(b) - a.ms) < 2000 : typeof b === 'string' && ids.has(b) ? ids.get(b) === a : Array.isArray(a) && Array.isArray(b) ? a.length === b.length : (a === null || a === undefined) ? b === null || b === undefined : typeof a === 'object' ? true : String(a) === String(b);
     for (const s of steps) {
@@ -179,26 +181,42 @@ export function compare(g: Graph, steps: Step[], standIns: StandIns, people: Rec
         }
         // a second delivery is the framework's promise, not the model's; a reaction the model doesn't name can't be compared
         if (s.kind !== 'command' && s.kind !== 'react' || !g.commands.has(s.ref ?? '') || s.m['how'] === 'again') continue;
-        const { c, x } = g.commands.get(s.ref!)!, real = steps.filter(e => e.of === s.m.n), at = time(s); w.now = at;
-        const ask = steps.findLast(a => a.kind === 'ask' && a.ref === s.ref && a.when <= s.when + 5), refusal = steps.find(a => a.kind === 'refused' && a.story === s.story && a.ref === s.ref);
+        const { c, x, a } = g.commands.get(s.ref!)!, real = steps.filter(e => e.of === s.m.n), at = time(s); w.now = at;
+        const ask = steps.findLast(a => a.kind === 'ask' && a.ref === s.ref && a.when <= s.when + 5), refusal = steps.find(a => a.kind === 'refused' && a.story === s.story && a.ref === s.ref && a.m['trace'] === s.m['trace']);
         if (s.kind === 'command') who = real[0] ? actor(real[0].m['who']) : ask?.m['by'] ?? who;
         const claims = s.kind === 'command' ? people[who] : undefined, code = String(refusal?.m['code'] ?? '');
         // whether somebody may is asked of the model only when it is known who they are
         if (refusal && !claims && (code.startsWith('Auth.') || c.roles.some(r => r.grants.some(q => q.error?.name === code.split('.').at(-1) && q.targets.some(t => t.name === x.name))))) continue;
         const fired = steps.find(f => f.kind === 'fire' && f.m['how'] === 'as-if' && f.m['id'] === (real[0]?.m['causation'] ?? s.m['id']));
+        // a reaction to an event that nobody saw here, or to one the model could not follow
+        const from = (real[0]?.m['causation'] ?? s.m['tags']?.['messaging.message.id'] ?? s.m['id']) as string | undefined, cause = steps.find(e => (e.kind === 'event' || e.kind === 'fire') && e.m['id'] === from), reacts = s.kind === 'react' || /^System:Reactions/.test(String(real[0]?.m['who'] ?? ''));
+        const leave = (why: string) => { out.left.push(`${x.name}: ${why}`); lost.add(s.m.n); };
+        if (reacts && !cause) { leave('it follows from something that happened before'); continue; }
+        if (reacts && cause?.of !== undefined && lost.has(cause.of)) { leave(`it follows from ${cause.title}, which was not compared`); continue; }
         if (fired) { const origin = steps.find(e => e.kind === 'event' && e.m['id'] === fired.m['origin']), was = origin && w.facts.findLast(f => f.event === origin.title && f.stream === ids.get(origin.m['stream'])); if (was) w.asIf(was, Object.fromEntries(changed(origin.m['data'], fired.m['data']))as Record<string, Value>); }
-        out.of += Math.max(1, real.length);
+        let same = 0; const differs: string[] = [];
+        // a test has a world of its own; anywhere else something may have been there before
+        const unseen = (run: Run | undefined): string | undefined => {
+            const first = real[0]?.m, began = first && steps.some(e => e.kind === 'event' && e.m['stream'] === first['stream'] && e.m['version'] === 1); if (first && !began) return `its ${a.name} was there before`;
+            if (first && first['version'] > 1 && !ids.has(first['stream'])) return `its ${a.name} began in a change that was not compared`;
+            const gone = s.i === undefined ? run?.missing[0] : undefined; if (!gone) return undefined;
+            return steps.some(e => e.kind === 'event' && e.m['version'] === 1 && g.events.get(e.ref ?? '')?.a.name === gone) ? `its ${gone} was there before, or began in a change that was not compared` : `its ${gone} was there before`;
+        };
         try {
             const body = (ask?.m['body']?.input ?? ask?.m['body'] ?? {}) as Record<string, Value>, target = real[0] ? ids.get(real[0].m['stream']) : ids.get(/[0-9a-f-]{36}/.exec(ask?.m['path'] ?? '')?.[0] ?? '');
             const run = s.kind === 'react' ? w.next(x.name) : w.exec(c.name, x.name, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, typeof v === 'string' && ids.has(v) ? ids.get(v)! : v])), { user: who, ...(target ? { target } : {}), ...(claims ? { claims } : {}) });
-            if (refusal || !real.length) { if (run?.error && (!refusal || run.error.name === String(refusal.m['code']).split('.').at(-1))) out.same++; else if (!run?.facts.length && !refusal) out.same++; else out.differs.push(`${x.name}: the product refuses (${refusal?.m['code'] ?? 'nothing recorded'}), the model ${run?.error ? `says ${run.error.name}` : 'allows it'}`); continue; }
-            if (run?.target) ids.set(real[0]!.m['stream'], run.target);
-            for (const e of real) {
-                const f = run?.facts.find(y => y.event === e.title); if (!f) { out.differs.push(`${x.name}: the model does not record ${e.title}${run?.error ? ` (${run.error.name})` : ''}`); continue; }
+            if (refusal || !real.length) { if (run?.error && (!refusal || run.error.name.split('.').at(-1) === code.split('.').at(-1))) same++; else if (!run?.facts.length && !refusal) same++; else differs.push(`${x.name}: the product refuses (${refusal?.m['code'] ?? 'nothing recorded'}), the model ${run?.error ? `says ${run.error.name}` : 'allows it'}`); }
+            else if (run?.target) ids.set(real[0]!.m['stream'], run.target);
+            for (const e of refusal ? [] : real) {
+                const f = run?.facts.find(y => y.event === e.title); if (!f) { differs.push(`${x.name}: the model does not record ${e.title}${run?.error ? ` (${run.error.name})` : ''}`); continue; }
                 const bad = Object.entries(e.m['data'] as Record<string, unknown>).filter(([k, v]) => !agree(f.data[k], v));
-                if (bad.length) out.differs.push(`${e.title}: ${bad.map(([k, v]) => `${k} is ${show(v)}, the model says ${String(f.data[k] ?? '–')}`).join('; ')}`); else out.same++;
+                if (bad.length) differs.push(`${e.title}: ${bad.map(([k, v]) => `${k} is ${show(v)}, the model says ${String(f.data[k] ?? '–')}`).join('; ')}`); else same++;
             }
-        } catch (e) { out.differs.push(`${x.name}: ${(e as Error).message}`); }
+            const before = differs.length ? unseen(run) : undefined, key = refusal && !run?.error && s.i === undefined && a.unique.find(u => u.error.name === code.split('.').at(-1));
+            if (before) { leave(before); continue; }
+            if (key && differs.length) { leave(`its ${key.fields.join(', ')} may be taken since before`); continue; }
+        } catch (e) { if (e instanceof NeedsCode) { leave(e.message); continue; } differs.push(`${x.name}: ${(e as Error).message}`); }
+        out.of += Math.max(1, real.length); out.same += same; out.differs.push(...differs);
     }
     return out;
 }
