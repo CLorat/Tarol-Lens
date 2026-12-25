@@ -8,12 +8,14 @@ using Tarol.Changes;
 using Tarol.Changes.AspNetCore;
 using Tarol.Files;
 using Tarol.Persistence;
+using Tarol.Persistence.Npgsql;
 using Tarol.Queries;
+using Tarol.Queries.Npgsql;
 using Tarol.Sagas;
 using Tarol.Search;
 using Tarol.Security;
 
-// Rentals.Host of Tarol-Language's example, with its reactions running and a clock that can be moved on.
+// Rentals.Host of Tarol-Language's example, with its reactions running. It knows nothing of the lens.
 var builder = WebApplication.CreateSlimBuilder(args);
 // The rental's photo (Photo in the model): every file is encrypted with its tenant's key. In memory, keys made at startup: the
 // files and links of this host live as long as the process. In production: UseNpgsqlKeyStore() with the master key from a
@@ -21,15 +23,13 @@ var builder = WebApplication.CreateSlimBuilder(args);
 builder.Services.AddSingleton<IKeyStore>(p => new InMemoryKeyStore(
     new ConfiguredKeyEncryptionKey("dev", RandomNumberGenerator.GetBytes(32)), p.GetRequiredService<TimeProvider>()));
 builder.Services.Configure<FileLinkOptions>(o => o.Keys.Add(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
-var clock = new DemoClock();
-builder.Services.AddSingleton<TimeProvider>(clock);
+// In memory, or in PostgreSQL when there is a connection string: ConnectionStrings__Rentals.
+var database = builder.Configuration.GetConnectionString("Rentals");
 var tarol = builder.Services.AddTarol(Rentals.GeneratedModule.Module.With(new SecurityModule(RentalsSecurity.Map)))
     .WithReactions(Rentals.GeneratedReactions.Set)
-    .UseInMemoryStore()
-    .AddReactionWorker()
-    // the business clock may jump; polling, leases and retries stay on the machine's
-    .UseInfrastructureTime(TimeProvider.System)
-    .UseInMemoryReadModels()
+    .UseNpgsqlOrInMemoryStore(database, builder.Environment)
+    .AddReactionWorker();
+tarol = (database is null ? tarol.UseInMemoryReadModels() : tarol.UseNpgsqlReadModels())
     .AddSecurity(roles => { })
     .AddEndpoints()
     .AddFindings(f => f.Add(RentalsFindings.Rules))
@@ -55,8 +55,6 @@ app.MapModules();
 app.MapTarolFindings();
 app.MapTarolSearch();
 
-// Lets time pass (a demo's only extra): POST /demo/clock?hours=25
-app.MapPost("/demo/clock", (double hours) => { clock.Move(TimeSpan.FromHours(hours)); return Results.NoContent(); });
 
 app.Run();
 
@@ -81,12 +79,4 @@ sealed class DevSignIn(IOptionsMonitor<AuthenticationSchemeOptions> options, ILo
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, Name, "sub", "role"));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Name)));
     }
-}
-
-/// <summary>The machine's time plus what was skipped; it never goes back.</summary>
-sealed class DemoClock : TimeProvider
-{
-    long _skipped;
-    public void Move(TimeSpan by) => Interlocked.Add(ref _skipped, Math.Max(0, by.Ticks));
-    public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + new TimeSpan(Interlocked.Read(ref _skipped));
 }

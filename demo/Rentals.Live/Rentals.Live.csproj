@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <!-- The rentals example as a product that lives: its reactions run, and its business clock can be moved on. -->
+  <!-- The rentals example as a product that lives: its reactions run. It knows nothing of the lens. -->
   <PropertyGroup>
     <IsAotCompatible>false</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Tarol" Version="$(TarolVersion)" />
+    <PackageReference Include="Tarol.Persistence.Npgsql" Version="$(TarolVersion)" />
+    <PackageReference Include="Tarol.Queries.Npgsql" Version="$(TarolVersion)" />
     <PackageReference Include="Tarol.Files" Version="$(TarolVersion)" />
     <ProjectReference Include="$(TarolLanguage)/examples/rentals/net/Rentals/Rentals.csproj" />
   </ItemGroup>
