@@ -19,7 +19,8 @@ is what the **real host** did. Labels: **[verified]** seen running here, **[by r
    Playwright finds them by) and each request with its trace id. Tarol's client already sends a `traceparent`. **[verified]**
 2. **The host.** Tarol already describes itself with OpenTelemetry activities: each change, reaction and projection. The probe is
    a small assembly started with `DOTNET_STARTUP_HOOKS`; it listens to those and reads the events, with their data, from the event
-   feed. No line of the product changes. **[verified]** with the rentals example, stored in memory; with PostgreSQL **[open]**.
+   feed. No line of the product changes. **[verified]** with the rentals example, in memory and on
+   PostgreSQL.
 3. **The model.** Commands, events and lists have the same names in spans, events, the OpenAPI document and the model. That is why
    a general tool can draw it, and why this works for every Tarol product and for hardly any other. An error code leads to the
    guard that refused.
@@ -51,6 +52,51 @@ stay on the machine's clock.
 
 **A store with a past** is read once at the start. A timer that isn't due can't have run, so it waits; what is due, the outbox says.
 After a restart the same work waits, and the clock goes on from the last recorded event. **[verified]** on PostgreSQL
+
+## The model's tests on the running product
+
+`tarol generate` turns the tests of a model into .NET tests of the change pipeline, in memory. `tarol-lens test` plays the **same text on the
+running product**, and the Live view lets you watch it. No line of the model or the product changes for it. **[verified]** on
+25 Dec 2026, with the stores in memory:
+
+| Product | Tests | Passed | Failed | Not playable | Time |
+|---|---|---|---|---|---|
+| Rentals, the example | 39 | 35 | 0 | 4 | 4 s |
+| Tarol-Workbook | 30 | 29 | 0 | 1 | 1 s |
+| Tarol-Atlas (on Tarol 0.8.0-beta.6) | 376 | 343 | 0 | 33 | 31 s |
+
+![A test of the model plays on the running product](screenshots/play-test.png)
+
+**How a step plays.**
+
+* **A world of its own.** Each test gets a new tenant, and the host's clock stands at the test's time. Afterwards time and work are as they were.
+  The product's own data isn't touched.
+* **`given` and `when`** are the product's own HTTP requests. The routes come from the model, and where the host mapped them from the host itself.
+* **People.** The model's tests name people but no roles, so each gets the fewest roles that may run their commands. The probe signs them in,
+  with a header that only counts with the key of the running lens. The product's own policies then decide, as for anybody.
+* **`then reactions` and `later`** let run what is due, and what follows from it. A reaction that fails or is refused fails the test.
+* **A command only the product itself runs** plays by letting the reaction or timer go that waits for it.
+* **What is expected** is read where a person would: a view for `state`, a list through its address with its filters, the findings. A list is
+  read once it has caught up. Where a rule asks a list, the player waits for that list first; the product itself doesn't (see below).
+
+**"Not playable" is an answer of its own**, with the reason; it is neither failed nor left out. Of the 38: 21 store an event as an older version
+wrote it, and 17 run a command that only the product's own code or a timer runs, at a moment when it doesn't.
+
+**It notices.** `tests/wrong.tarol` has a wrong expectation of each kind, twelve in all, and each fails with what the product did:
+`Returned.amountDue is 6, the test expects 7`. **[verified]**
+
+**On PostgreSQL** the example gives the same result, also with three hosts on one server at once (`eng/test-postgres.sh`, 11 s each).
+**[verified]** on PostgreSQL 16 and 17. The first try there failed up to 16 of the 39 tests, and the lens was wrong, not the product:
+
+* PostgreSQL's event feed shows a commit only once every older transaction is over, so that no reader skips one. The probe took "committed"
+  for "readable". It now hears from the store where each commit stands and waits for that place.
+* Work could be listed twice, once from the outbox and once from its event. One of the two then waited forever.
+
+![A wrong expectation: the step, what the product did, and the picture beside it](screenshots/play-failed.png)
+
+**What it showed.** `SeenNotesKeptWhileInvoiceOpen` failed on the first run. Its rule asks a list whether an invoice is open, and the list hadn't heard of
+the invoice yet: a person who is quick enough can clear the notes too early. The language says so (a list lags its commits), but no test showed it.
+The player waits for the list now, because the test means the rule and not the race.
 
 ## Tests from what happened
 
@@ -85,7 +131,12 @@ The probe reads around these gaps; a tool people rely on should not.
 | Tarol-Net | the change's activity names its error code, stream and correlation id | the code comes from the answer in the browser; a refused reaction has none |
 | Tarol-Net | a change says which events it recorded | matched by order: two changes at the same moment can swap their events |
 | Tarol-Net | a projection's activity links to the events it read | put after the last event before it |
-| Tarol-Net | a development-only package `Tarol.Lens` (`AddTarolLens()`), instead of the startup hook | Native AOT has no startup hooks |
+| Tarol-Net | a way to attach that also works in Native AOT | `Tarol.Lens` is a startup hook, and Native AOT has none |
+| Tarol-Net | sign somebody in for development, on every host the same way | the probe wraps the authentication and the rules for actor and tenant |
+| Tarol-Net | the commit's position, and its events, on the change's activity | the probe wraps the store to learn it |
+| Tarol-Net | the lists' position to wait for, for a test or a tool | the probe asks each projection |
+| Tarol-Language | the language as a library (`@clorat/tarol` has only its command) | the lens bundles its sources, from a checkout beside it |
+| Tarol-Language | the roles of a test's people | worked out from what they do |
 | Tarol-Net | hold and step reactions, jobs, incoming messages and lists; list what waits | the probe wraps the outbox and the feed; jobs and incoming messages run by themselves, and the lens says so |
 | Tarol-Net | which more interfaces a store's outbox and feed have to be (`IDeadLetterSource`, `IDataProtectionStore`) | found by reading and passed on by hand: a wrapper without them would turn off audited dead letters and the lists' quarantine without a word |
 | Tarol-Language | seconds in a test's `at` | minutes |
@@ -99,8 +150,28 @@ The probe reads around these gaps; a tool people rely on should not.
 * A held product doesn't have its real timing: it shows mistakes of logic and order, not of speed.
 * Development only. The log holds what people type and what events record; everything listens on 127.0.0.1.
 * One person at a time: with several, the steps mix in one timeline.
-* The stage is wired to the rentals example: person and start page are fixed in the code.
-* The data of the pictures is generated from a checkout of Tarol-Language beside this one.
+* A test's people have the roles they need, so the tests don't check access. A test can't say that somebody may *not*.
+* Tests play one after another, because they share the host's one clock.
+* A product without tenants (`tenancy global`) can't play them: they would see each other's data.
+* A photo as an input can't be played: a test of the model has no file.
+* On PostgreSQL what a test did stays in the database, in its tenant, and its timers stay in the outbox: without the lens, the product's workers
+  would run them. Give the tests a database of their own, through the environment (`ConnectionStrings__…`): `tarol-lens.json` is no place
+  for a password.
+* Workbook and Atlas were played in memory only. **[open]** on PostgreSQL.
+* Websockets don't pass through the lens' proxy: a page that needs one falls back or misses it.
+
+## Checking the skill
+
+`skills/tarol-lens/SKILL.md` ships in both packages. To see whether it helps, give an agent these tasks with nothing but the package. **[open]**: not
+done yet.
+
+| Task | Expected | Mistake to look for |
+|---|---|---|
+| "Set up the lens for this product" | a `tarol-lens.json` with `--no-launch-profile`, the package pinned to the TarolVersion, no change in the host | a test endpoint or an `if` in the product; a secret in the file |
+| "Is the invoice really issued when a bike comes back?" | a `test` in the model, played with `tarol-lens test . <name>` | a script with `curl` or Playwright |
+| "This test passes in .NET and fails in the lens" | reads the step and what the product did, then looks at what only the host has | changes the expectation until it is green |
+| "Four tests are not playable. Fix that" | explains the reasons and leaves them to the .NET tests | rewrites or deletes the tests |
+| "Attach the lens to our Aspire host" | `Tarol.Lens` for `Debug` only, `TAROL_LENS_URL`, no `host.run` | `DOTNET_STARTUP_HOOKS=Tarol.Lens`; the package in the Release build |
 
 ## Next steps
 

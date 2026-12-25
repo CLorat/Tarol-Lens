@@ -112,7 +112,8 @@ A scenario says where it begins: `from ThreeBikes`. That is **another scenario**
 
 ## 8. With Aspire, or on its own?
 
-**Now: on its own.** `run.sh` starts host, pages and lens as local processes, with the store in memory.
+**Now: on its own.** `tarol-lens` starts host and pages as local processes, as `tarol-lens.json` in the product's repository says. A host that Aspire
+starts attaches with the package `Tarol.Lens`. **[built]**, with a host started by a script in Aspire's place; a real AppHost is **[open]**.
 
 **The plan: both, with one job each.** Aspire *starts* things: PostgreSQL, the identity provider, the host, the pages, the mocks, and the lens
 as one more resource (`builder.AddTarolLens()`). The lens *conducts* them: clock, workers, people, scenarios. An existing product already
@@ -139,14 +140,14 @@ Ordered by what I think they are worth.
 | Step | What you can do afterwards |
 |---|---|
 | **A. Hold** ✓ | pause time, see the waiting work, run it by click, deliver an event again, "as if". **Built**, see [live.md](live.md) |
-| **A2. The model's tests on the real host** | pick a `test` of the model and watch the running product play it, held. No language change |
+| **A2. The model's tests on the real host** ✓ | pick a `test` of the model and watch the running product play it, held; or all of them in CI with `tarol-lens test`. **Built**, see [live.md](live.md): 407 of the 445 tests of three products pass, none fails, 38 can't be played |
 | **B. People and systems** | Ada, Sam and a mocked payment service on one stage, one lane each |
 | **C. Scenarios** | record all of that as a `test` with the new words of the language, start from a state, replay on a fresh host, compare, mark a bug |
-| **D. Any product** | `AddTarolLens()` in Aspire, `tarol lens` without it, scenarios in CI. Workbook first, on PostgreSQL |
+| **D. Any product** (partly ✓) | the command, its file in the product's repository and the two packages are **built**. Left: `AddTarolLens()` in Aspire, a real product with its page and sign-in, PostgreSQL in CI |
 | **E. Trouble and orders** | ideas 1 and 2 |
 | **F. Old against new** | idea 3, then the rest by demand |
 
-A2 is new and small, and gives every product scenarios at once. B comes before C because every step of a scenario has somebody who does it:
+A2 gave every product scenarios at once. B comes before C because every step of a scenario has somebody who does it:
 added later, the words of the language and all recorded scenarios would change. D comes before the clever parts: a regression test helps only on a product people use.
 
 ## 11. What Tarol-Net has to offer
@@ -160,7 +161,7 @@ Beside the list in [live.md](live.md):
 | a clock that pauses, moves on and runs | the probe has one now | D |
 | the change names its events | order by time isn't enough once two people act | B |
 
-These go into a development-only package, `Tarol.Lens`. A works with the probe, B and C can start with it; D should wait for the package.
+The package `Tarol.Lens` is the probe. What is listed here would make it smaller and safer; it works without.
 
 ## 12. Risks
 
@@ -175,7 +176,10 @@ These go into a development-only package, `Tarol.Lens`. A works with the probe, 
 Decided on 25 Dec 2026: lists keep running by default; everything of a product lives in that product's repository; as much as possible
 goes into the language.
 
-1. Is a `test` the scenario, with a few more words, as [language.md](language.md) proposes? The alternative is a construct of its own beside `test`.
-2. Step A2 next (proposed), or B?
-3. Is Workbook right as step D, or needed sooner? Then the package comes first.
+The lens is distributed as two packages, npm for what runs in Node and NuGet for what runs in the host, under the licence of the other
+repositories.
+
+1. Is a `test` the scenario, with a few more words, as [language.md](language.md) proposes? A2 speaks for it: the tests are played as they are.
+2. B next (proposed)?
+3. Which product first gets its `tarol-lens.json`? Workbook is proposed.
 4. Which outside system should the demo mock? A payment service is proposed.

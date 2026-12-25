@@ -30,12 +30,18 @@ and what should have happened (`then …`): the same things the lens holds.
 |---|---|---|
 | the generated .NET test | the change pipeline, in memory | a broken rule. Exists **[verified]** |
 | Play | the interpreter in the browser | what the model means. Exists **[verified]** |
-| **on the host** | the running product through its API, held by the lens | storage, access, lists, wiring, C# code. Next |
+| **on the host** | the running product through its API, held by the lens | storage, sign-in, lists, wiring, C# code. Exists: `tarol-lens test` **[verified]** |
 | **through the page** | the same, with clicks | the page. The recorder writes this as a browser test today **[verified]** |
 
-Without a change to the language, 32 of the 39 tests in the rentals example use only commands the running product has a route for, so the
-lens could run those on the real host. **[by reading]** Of the other 7, four give a timer's command directly, which the lens can run, two
-read stored payloads and one command has no route.
+Without a change to the language, 407 of the 445 tests of three products pass on the running product, none fails, and 38 can't be played
+([live.md](live.md)). **[verified]**
+
+## What playing them showed
+
+* **None of the words below is needed to play the tests there are.** They are needed to write down what the lens can do and a test can't.
+* **The roles are missing most.** The player has to work out who may do what, and gives everybody enough. So no test can say "a rider may not do
+  this", and nobody notices when they may. That speaks for `person ada: Rider` first (5 in the table).
+* **Fifteen tests need code of the product**, such as a synchronisation that runs an internal command. They stay .NET tests.
 
 ## What the language would gain
 
@@ -85,11 +91,11 @@ moves the clock.
 
 ## The way there
 
-1. **Run today's tests on the real host.** No language change, and every Tarol product has scenarios at once. It also shows which words are
-   really missing.
+1. **Run today's tests on the real host.** ✓ 25 Dec 2026.
 2. **Then the words**, one pull request each in Tarol-Language: grammar, checks, the generated .NET test, `docs/language.md`, the skill.
-   `then runs` and `again` first: the lens produces them already, and the recorder has to leave a comment where they are missing.
-3. `person` and `system` when the lens has people and outside systems on the stage (step B of the [plan](plan.md)).
+   `person` first, for the reason above, and because step B of the [plan](plan.md) needs it. Then `then runs` and `again`: the lens produces them
+   already, and the recorder has to leave a comment where they are missing.
+3. `system` when the lens has outside systems on the stage.
 
 The generated .NET test runs on Tarol-Net's `ReactionTest`. It can move the clock without running anything (`Later`), but it only runs everything
 that is due (`Drain`): running one reaction by name and delivering an event again are small additions there. **[by reading]**
