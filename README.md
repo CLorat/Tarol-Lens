@@ -10,7 +10,7 @@ frameworks should offer for it. [docs/plan.md](docs/plan.md) says what comes nex
 belongs into the Tarol language.
 
 ```bash
-./run.sh            # needs Tarol-Language beside this folder, .NET 11, Node 22, a token for GitHub Packages
+./run.sh            # needs Tarol-Language beside this folder, .NET 11, Node 22
                     # then http://127.0.0.1:4800/#rentals-live
                     # ConnectionStrings__Rentals="Host=…" ./run.sh stores in PostgreSQL instead of memory
 npx playwright test --trace off      # the tests of the hold and the recorded one, on the running stage
@@ -27,3 +27,8 @@ cd app && npm run replay -- ../recordings/rentals.json   # a recording against t
 | `tests/` | the hold's tests, and the tests recorded from a run: one for the browser, one for the model |
 
 For development only: the log holds what people type and what the events record.
+
+## Licence
+
+AGPL-3.0-only ([LICENSE](LICENSE), [NOTICE](NOTICE)), like the other Tarol repositories; a commercial licence is available from the
+copyright holder. Contributions need a signed CLA ([CONTRIBUTING.md](CONTRIBUTING.md)).
