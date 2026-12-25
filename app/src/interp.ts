@@ -442,12 +442,16 @@ export class World {
             for (let i = 0; i < times; i++) one([...extra, ...(fe.number ? [[fe.number, ++n] as [string, Value]] : [])]);
         }
     }
-    /** The next reaction that is due, run; none due: undefined. */
-    next(): Run | undefined {
-        const due = this.pending.filter(p => p.at <= this.now).sort((x, y) => x.at - y.at)[0];
+    /** The next reaction that is due, run, or the next one of this name; none due: undefined. */
+    next(command?: string): Run | undefined {
+        const due = this.pending.filter(p => p.at <= this.now && (!command || p.command === command)).sort((x, y) => x.at - y.at)[0];
         if (!due) return undefined;
         this.pending = this.pending.filter(p => p !== due);
         return this.exec(due.ctx, due.command, due.input, { user: 'system', ...(due.target ? { target: due.target } : {}), cause: due.cause });
+    }
+    /** Gives a copy of a recorded event, with other values, to its reactions; the copy itself is not recorded. */
+    asIf(event: Fact, data: Rec) {
+        this.react({ ...event, at: this.now, data: { ...event.data, ...data } }, { ctx: event.ctx, command: '', user: event.by, at: this.now, input: {}, checks: [], facts: [], pending: [] });
     }
 
     // ---- the model's tests ----
