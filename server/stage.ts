@@ -126,7 +126,7 @@ export class Stage {
         // a page never names a person itself: the header is only ever the lens' own
         const { [header]: _, ...sent } = q.headers, headers = { ...sent, host: page.host, 'accept-encoding': 'identity', ...(sent.origin === own ? { origin: page.origin } : {}), ...(person ? this.signIn(person) : {}) };
         const up = request({ host: page.hostname, port: page.port, path: q.url, method: q.method, headers }, a => {
-            const h = { ...a.headers }; delete h['x-frame-options']; delete h['content-security-policy'];
+            const h = { ...a.headers }; delete h['x-frame-options']; delete h['content-security-policy']; /* it would cut a window of the lens off from the lens */ delete h['cross-origin-opener-policy'];
             // the page is at another address here: it stays at it, and its cookies belong to it
             if (h.location && URL.canParse(h.location)) { const to = new URL(h.location); if (to.origin === page.origin) h.location = to.pathname + to.search + to.hash; } if (h['set-cookie']) h['set-cookie'] = h['set-cookie'].map(c => c.replace(/;\s*domain=[^;]*/i, ''));
             if (!(h['content-type'] ?? '').includes('text/html')) { r.writeHead(a.statusCode!, h); a.pipe(r); return; }
