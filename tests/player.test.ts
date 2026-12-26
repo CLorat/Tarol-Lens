@@ -50,7 +50,7 @@ test('a wrong word about who waits or may do something fails too', async () => {
 });
 test('the lens compares what the product recorded with the model, and notices another rule', async () => {
     const from = stage.log.length; await play(model, ['OverdueByItselfAfterADay']); const log = stage.log.slice(from);
-    const read = (m: ModelIR, people = {}) => { const g = new Graph({ key: 'rentals', title: 'Rentals', model: m, files: [], at: {}, uses: [], steps: {}, history: [], coverage: { total: 0, pass: 0, code: 0, hits: {}, results: {} }, csharp: {} } as Project), r = new Reader(g, routesOf(m)); for (const x of log) r.add(x as never); return compare(g, r.steps.sort((a, b) => a.when - b.when), standIns, people); };
+    const read = (m: ModelIR, people = {}) => { const g = new Graph({ key: 'rentals', title: 'Rentals', model: m, files: [], at: {}, uses: [], steps: {}, coverage: { total: 0, pass: 0, code: 0, hits: {}, results: {} }, csharp: {} } as Project), r = new Reader(g, routesOf(m)); for (const x of log) r.add(x as never); return compare(g, r.steps.sort((a, b) => a.when - b.when), standIns, people); };
     const same = read(model); assert.deepEqual(same.differs, []); assert.ok(same.of >= 3, `compared ${same.of}`);
     const other = read(await changed([], t => t.replace(/fee <- 50/g, 'fee <- 60'))); assert.match(other.differs.join(), /MarkedOverdue: fee is 50, the model says 60/);
     // whom the lens signed in as what is asked of the model too
@@ -58,7 +58,7 @@ test('the lens compares what the product recorded with the model, and notices an
 });
 test('what was there before the lens looked, and what follows from it, is not compared, and said', async () => {
     const from = stage.log.length; await play(model, ['TheWrittenInvoiceIsPaidOnce']); const log = stage.log.slice(from).filter(m => m.t !== 'test'); // as if somebody had done it by hand
-    const read = (m: ModelIR, seen: Message[]) => { const g = new Graph({ key: 'rentals', title: 'Rentals', model: m, files: [], at: {}, uses: [], steps: {}, history: [], coverage: { total: 0, pass: 0, code: 0, hits: {}, results: {} }, csharp: {} } as Project), r = new Reader(g, routesOf(m)); for (const x of seen) r.add(x as never); return { ...compare(g, r.steps.sort((a, b) => a.when - b.when), standIns), steps: r.steps }; };
+    const read = (m: ModelIR, seen: Message[]) => { const g = new Graph({ key: 'rentals', title: 'Rentals', model: m, files: [], at: {}, uses: [], steps: {}, coverage: { total: 0, pass: 0, code: 0, hits: {}, results: {} }, csharp: {} } as Project), r = new Reader(g, routesOf(m)); for (const x of seen) r.add(x as never); return { ...compare(g, r.steps.sort((a, b) => a.when - b.when), standIns), steps: r.steps }; };
     /** What a page sees that is opened after this change. */
     const after = (change: string) => log.slice(log.findIndex(m => m.t === 'span' && m['tags']['tarol.change'] === change) + 1);
     const whole = read(model, log); assert.deepEqual([whole.differs, whole.left], [[], []]); assert.ok(whole.of >= 4, `compared ${whole.of}`);

@@ -21,6 +21,8 @@ export interface StageOptions {
     signsIn?: boolean;
     /** Files the viewer reads that are made on the way: data/<product>.json. */
     data?: Map<string, string>;
+    /** Answers what takes its time (how a model changed); false when the path is none of its own. */
+    send?: (path: string, r: ServerResponse) => boolean;
     /** What a page that opens now has to know beside the host's state. */
     greet?: () => object[];
     /** What else the viewer may ask for (playing tests, outside systems). */
@@ -113,6 +115,7 @@ export class Stage {
         }
         if (path === '/stream') { lines(r); if (this.state) r.write(`data: ${JSON.stringify({ ...this.state, n: this.n, s: Date.now() })}\n\n`); for (const m of this.o.greet?.() ?? []) r.write(`data: ${JSON.stringify({ ...m, n: this.n, s: Date.now() })}\n\n`); this.open.add(r); q.on('close', () => this.open.delete(r)); return; }
         const more = post ? this.o.routes?.(path, JSON.parse(await read(q) || '{}')) : undefined; if (more) { answer(await more); return; }
+        if (!post && this.o.send?.(decodeURIComponent(path), r)) return;
         const made = this.o.data?.get(decodeURIComponent(path)); if (made !== undefined) { r.setHeader('content-type', 'application/json'); r.end(made); return; }
         const file = normalize(join(this.o.pages, path === '/' ? 'index.html' : decodeURIComponent(path))); if (!file.startsWith(this.o.pages)) { r.writeHead(404).end(); return; }
         const b = await readFile(file); r.setHeader('content-type', types[extname(file)] ?? 'application/octet-stream'); r.end(b);

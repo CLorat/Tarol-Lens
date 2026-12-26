@@ -3,10 +3,12 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { ServerResponse } from 'node:http';
 import type { ModelIR } from '../../Tarol-Language/packages/language/src/ir.ts';
 import { Play, testsOf, type Result } from './player.ts';
 import { attached, freePort, productIn, ProductProblem, Running, type Product } from './product.ts';
-import { projectData, type History } from './project.ts';
+import { changesOf, Histories } from './history.ts';
+import { projectData } from './project.ts';
 import { built, Scenarios } from './scenarios.ts';
 import { domain, onStage, peopleOf } from '../app/src/people.ts';
 import { Stage } from './stage.ts';
@@ -18,9 +20,11 @@ const here = dirname(fileURLToPath(import.meta.url)), parts = { pages: join(here
 
 async function main(args: string[]): Promise<number> {
     const options = new Map<string, string>(), rest: string[] = [];
-    for (let i = 0; i < args.length; i++) { const a = args[i]!; if (a === '--port' || a === '--json') { const v = args[++i]; if (!v) return usage(`${a} needs a value`); options.set(a, v); } else if (a === '--verbose' || a === '--version' || a === '--help') options.set(a, ''); else if (a.startsWith('-')) return usage(`unknown option ${a}`); else rest.push(a); }
+    for (let i = 0; i < args.length; i++) { const a = args[i]!; if (a === '--port' || a === '--json' || a === '--history') { const v = args[++i]; if (!v) return usage(`${a} needs a value`); options.set(a, v); } else if (a === '--verbose' || a === '--version' || a === '--help') options.set(a, ''); else if (a.startsWith('-')) return usage(`unknown option ${a}`); else rest.push(a); }
     if (options.has('--version')) { console.log(LENS_VERSION); return 0; }
     if (options.has('--help')) return usage();
+    // a process of its own for "Changes" (history.ts)
+    const past = options.get('--history'); if (past) { for await (const l of changesOf(past)) await new Promise(ok => { process.stdout.write(`${JSON.stringify(l)}\n`, ok); }); return 0; }
     const command = ['live', 'show', 'test'].includes(rest[0] ?? '') ? rest.shift()! : 'live', folder = (p: string) => existsSync(p) && statSync(p).isDirectory();
     const port = Number(options.get('--port') ?? 4800); if (!Number.isInteger(port) || port < 0 || port > 65534) return usage('--port needs a port');
     if (command === 'show') { const no = rest.find(p => !folder(p)); return no ? usage(`${no} is no folder`) : show((rest.length ? rest : ['.']).map(productIn), port); }
@@ -40,9 +44,10 @@ tarol-lens --version
 <product> is a folder with tarol.json, and for live and test tarol-lens.json: how the product runs.
 --verbose shows what the product writes.`;
 
-const verbose = process.argv.includes('--verbose'), running: Running[] = [];
+const verbose = process.argv.includes('--verbose'), running: Running[] = []; let histories: Histories | undefined;
+const readHistories = (products: Product[]) => { histories = new Histories(new Map(products.map(p => [p.key, p.model])), process.argv[1]!); return (path: string, r: ServerResponse) => histories!.send(path, r); };
 let stopping = false;
-const stop = () => { stopping = true; for (const r of running) r.stop(); };
+const stop = () => { stopping = true; for (const r of running) r.stop(); histories?.stop(); };
 const start = (name: string, run: string, cwd: string, env: Record<string, string>) => {
     const r = new Running(name, run, cwd, env, verbose); running.push(r);
     const failed = r.ended.then(code => { if (stopping) return new Promise<never>(() => { /* meant */ }); throw new ProductProblem(`the ${name} stopped (exit code ${code}): ${run}\n${r.tail.slice(-15).map(l => `  ${l}`).join('\n')}`); });
@@ -59,20 +64,20 @@ async function connect(product: Product, stage: Stage, systems: Systems, url: st
 }
 
 const people = (product: Product, model: ModelIR) => onStage(product.config.people ? Object.entries(product.config.people) : peopleOf(model));
-const files = async (product: Product, more: object, before?: History) => {
-    const { model, data } = await projectData({ key: product.key, title: product.title, folder: product.model, ...(product.config.start ? { start: product.config.start } : {}), ...(before ? { before } : {}) });
-    return { model, history: data.history, file: [`/data/${product.key}.json`, JSON.stringify({ ...data, people: people(product, model), ...more })] as const };
+const files = async (product: Product, more: object) => {
+    const { model, data } = await projectData({ key: product.key, title: product.title, folder: product.model, ...(product.config.start ? { start: product.config.start } : {}) });
+    return { model, file: [`/data/${product.key}.json`, JSON.stringify({ ...data, people: people(product, model), ...more })] as const };
 };
 const listed = (l: Product[]) => ['/data/products.json', JSON.stringify(l.map(p => [p.key, p.title]))] as const;
 
 async function show(products: Product[], port: number): Promise<number> {
-    const stage = new Stage({ port, pages: parts.pages, agent: parts.agent, data: new Map([listed(products), ...await Promise.all(products.map(async p => (await files(p, {})).file))]) });
+    const stage = new Stage({ port, pages: parts.pages, agent: parts.agent, send: readHistories(products), data: new Map([listed(products), ...await Promise.all(products.map(async p => (await files(p, {})).file))]) });
     await stage.listen(); for (const p of products) console.log(`${p.title}: http://127.0.0.1:${stage.port}/#${p.key}-map`); await forever(); return 0;
 }
 
 async function live(product: Product, port: number): Promise<number> {
-    const { host, page } = product.config; if (!host) throw new ProductProblem(`${product.folder} has no tarol-lens.json with a "host", so the lens can't start the product. "tarol-lens show" opens the model alone.`);
-    const more = { live: true, ...(page ? { page: { open: page.open ?? '/', ...(page.as ? { as: page.as } : {}) } } : {}), systems: Object.entries(product.config.systems ?? {}).map(([name, s]) => ({ name, title: s.title ?? name, answers: [...new Set(Object.values(s.receives ?? {}).flatMap(r => Object.keys(r.answers)))], sends: Object.entries(s.sends ?? {}).map(([what, x]) => ({ what, about: JSON.stringify(x.data ?? {}).includes('{call.') })) })) }, first = await files(product, more), { history } = first, data = new Map<string, string>([listed([product]), first.file]); let { model } = first;
+    const over = forever(), { host, page } = product.config; if (!host) throw new ProductProblem(`${product.folder} has no tarol-lens.json with a "host", so the lens can't start the product. "tarol-lens show" opens the model alone.`);
+    const more = { live: true, ...(page ? { page: { open: page.open ?? '/', ...(page.as ? { as: page.as } : {}) } } : {}), systems: Object.entries(product.config.systems ?? {}).map(([name, s]) => ({ name, title: s.title ?? name, answers: [...new Set(Object.values(s.receives ?? {}).flatMap(r => Object.keys(r.answers)))], sends: Object.entries(s.sends ?? {}).map(([what, x]) => ({ what, about: JSON.stringify(x.data ?? {}).includes('{call.') })) })) }, first = await files(product, more), data = new Map<string, string>([listed([product]), first.file]); let { model } = first;
     const url = host.url.replace(/\/$/, ''), refused = (why: string) => ({ ok: false, why }); let play: Play | undefined, all = false;
     const busy = () => refused(`${product.title} still waits for ${outside.missing} to answer, and a test moves its clock. Answer that call first.`);
     const leave = async () => { if (!play) return; outside.drop(); await play.leave(); play = undefined; };
@@ -99,7 +104,7 @@ async function live(product: Product, port: number): Promise<number> {
         '/scenario/save': async b => {
             const saved = await written.save(String(b.context), String(b.text), b.was === undefined ? undefined : String(b.was)); if (!saved.ok) return saved;
             // the product runs as it was built: of a model that changed since, only the file is written
-            const now = await files(product, more, history); if (built(now.model) !== built(model)) return { ...saved, stale: true };
+            const now = await files(product, more); if (built(now.model) !== built(model)) return { ...saved, stale: true };
             ({ model } = now); data.set(...now.file); return saved;
         },
     };
@@ -110,11 +115,12 @@ async function live(product: Product, port: number): Promise<number> {
         '/system/send': async b => outside.send(String(b.system), String(b.what), b.call === undefined ? undefined : Number(b.call)),
         '/system/again': async b => outside.again(Number(b.message)),
     };
-    const stage: Stage = new Stage({ port, pages: parts.pages, agent: parts.agent, data, ...(page ? { page: new URL(page.url), signsIn: !!page.as } : {}), greet: () => outside.any ? [{ t: 'systems', systems: outside.state }] : [], routes: (path, body) => { const does = ([plays, systems, scenarios] as Record<string, ((body: any) => Promise<object>) | undefined>[]).map(x => x[path]).find(x => x !== undefined); return all && does ? Promise.resolve(refused('The tests play.')) : does?.(body); } });
+    const stage: Stage = new Stage({ port, pages: parts.pages, agent: parts.agent, data, send: readHistories([product]), ...(page ? { page: new URL(page.url), signsIn: !!page.as } : {}), greet: () => outside.any ? [{ t: 'systems', systems: outside.state }] : [], routes: (path, body) => { const does = ([plays, systems, scenarios] as Record<string, ((body: any) => Promise<object>) | undefined>[]).map(x => x[path]).find(x => x !== undefined); return all && does ? Promise.resolve(refused('The tests play.')) : does?.(body); } });
     const outside = new Systems(stage, product.config.systems ?? {}, url); await stage.listen(); if (outside.any) await outside.listen(port && port + 2); stage.seat(people(product, model));
     if (page?.run) start('page', page.run, product.folder, { ...page.env }).catch((e: Error) => { console.error(e.message); });
-    console.log(`${product.title} is starting …`); await connect(product, stage, outside, url);
-    console.log(`${product.title}: http://${domain}:${stage.port}/#${product.key}-live`); await forever(); return 0;
+    // stopped while the product starts, it has to end what it started too
+    console.log(`${product.title} is starting …`); if (await Promise.race([connect(product, stage, outside, url).then(() => false), over.then(() => true)])) return 130;
+    console.log(`${product.title}: http://${domain}:${stage.port}/#${product.key}-live`); await over; return 0;
 }
 /** Until Ctrl C. */
 const forever = () => new Promise<void>(ok => { for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => { ok(); }); });
