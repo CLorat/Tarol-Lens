@@ -11,7 +11,7 @@
     <!-- the model, its generated backend and its host code: a checkout of Tarol-Language beside this repository -->
     <TarolLanguage>$(MSBuildThisFileDirectory)../Tarol-Language</TarolLanguage>
     <!-- the Tarol this lens is built with, and the lens' own version (lockstep): eng/release.mjs set-version -->
-    <TarolVersion>0.8.0-beta.10</TarolVersion>
+    <TarolVersion>0.8.0-beta.11</TarolVersion>
     <Version>$(TarolVersion)</Version>
     <IsPackable>false</IsPackable>
     <NuGetAuditMode>all</NuGetAuditMode>
