@@ -8,7 +8,7 @@
     import Play from './views/Play.svelte';
     import Access from './views/Access.svelte';
     import Overview from './views/Overview.svelte';
-    import { Graph, kindName, reachOf, type Project } from './model';
+    import { Graph, kindName, reachOf, type Project, type Revision } from './model';
     import { mapPicture, flowPicture, tracePicture, lifePicture, type Card } from './scenes';
     let projects: [string, string][] = $state.raw([]);
     const views = [['overview', 'Overview'], ['map', 'Map'], ['flow', 'Flow'], ['life', 'Lifecycle'], ['trace', 'Trace'], ['play', 'Play'], ['live', 'Live'], ['access', 'Access'], ['changes', 'Changes'], ['code', 'Code']] as const;
@@ -18,7 +18,7 @@
     async function open(k: string, v?: View) {
         problem = ''; try { const r = await fetch(`data/${k}.json`); if (!r.ok) throw new Error(`data/${k}.json: ${r.status}`); const x = new Graph(await r.json() as Project), f = x.p.start ?? {};
             const cmds = [...x.commands.keys()];
-            g = null; key = k; sel = null; as = ''; rev = Math.max(0, x.p.history.findIndex(h => h.changes.length > 9)); file = 0; q = '';
+            g = null; key = k; sel = null; as = ''; rev = 0; file = 0; q = '';
             flowOf = f.flow && x.commands.has(f.flow) ? f.flow : cmds[0] ?? ''; lifeOf = f.life && x.aggregates.has(f.life) ? f.life : [...x.aggregates].find(([, a]) => a.a.states.length > 1)?.[0] ?? ''; traceOf = f.trace ?? x.flows[0]?.to ?? ''; test = f.test ?? Object.entries(x.p.coverage.results).find(([, r2]) => r2 === 'pass')?.[0] ?? null; g = x; if (v) view = v;
         } catch (e) { problem = (e as Error).message; }
     }
@@ -44,7 +44,23 @@
     const personal = $derived(g ? [...g.aggregates].flatMap(([k, { a }]) => a.fields.filter(f => f.pii).map(f => ({ id: `field:${k.slice(4)}.${f.name}`, t: `${a.name}.${f.name}` }))) : []);
     const fields = $derived(g ? [...g.aggregates].flatMap(([k, { a }]) => a.fields.map(f => ({ id: `field:${k.slice(4)}.${f.name}`, t: `${a.name}.${f.name}` }))) : []);
     const sinks = $derived(trace?.cards.filter(c => c.kind === 'role').length ?? 0);
-    const revision = $derived(g?.p.history[rev]);
+    // how the model changed is read once somebody looks at it, the newest version first: a large model with a long past takes minutes
+    let past: Revision[] = $state.raw([]), reading: { done: number; of: number } | null = $state.raw(null), pastOf = '';
+    async function readPast(k: string) {
+        if (pastOf === k) return;
+        pastOf = k; past = []; reading = { done: 0, of: 0 };
+        try {
+            const r = await fetch(`data/${k}-history.ndjson`); if (!r.ok || !r.body) throw new Error(`data/${k}-history.ndjson: ${r.status}`);
+            const from = r.body.pipeThrough(new TextDecoderStream()).getReader(); let rest = '';
+            for (let x = await from.read(); !x.done; x = await from.read()) {
+                const l = (rest + x.value).split('\n'); rest = l.pop()!; if (pastOf !== k) { void from.cancel(); return; }
+                const read = l.map(t => JSON.parse(t) as Revision | { done: number; of: number }), more = read.filter(t => 'rev' in t), at = read.findLast(t => 'of' in t); if (more.length) past = [...past, ...more]; if (at) reading = at;
+            }
+        } catch (e) { problem = (e as Error).message; }
+        if (pastOf === k) reading = null;
+    }
+    $effect(() => { if (g && view === 'changes') { const k = key; untrack(() => { void readPast(k); }); } });
+    const revision = $derived(past[rev]);
     const deltas = $derived.by(() => { const m = new Map<string, { plus: number; minus: number; tilde: number }>(); for (const c of revision?.changes ?? []) { const of = g!.items.get(c.of)?.of ?? c.of, d = m.get(of) ?? { plus: 0, minus: 0, tilde: 0 }; d[c.kind === '+' ? 'plus' : c.kind === '-' ? 'minus' : 'tilde']++; m.set(of, d); } return m; });
     const changesBy = $derived.by(() => { const m = new Map<string, NonNullable<typeof revision>['changes']>(); for (const c of revision?.changes ?? []) m.set(c.of, [...(m.get(c.of) ?? []), c]); return [...m]; });
     // the tree and the search
@@ -87,9 +103,9 @@
             <Canvas picture={trace} picked={pickedCard && trace.cards.some(c => c.id === pickedCard) ? pickedCard : traceOf} onpick={pick} {dim} readable={0.6}>{#snippet node(c, far)}<NodeCard {c} {far} />{/snippet}</Canvas>
         {:else if view === 'play'}<Play {g} {go} bind:test />
         {:else if view === 'access'}<Access {g} {go} {sel} />
-        {:else if view === 'changes'}{#if revision && map}<div class="changes"><ol class="revs">{#each g.p.history as h, i (h.rev)}<li><button class:on={rev === i} onclick={() => { rev = i; }}><b>{h.subject}</b><small>{h.date} · {h.rev}</small><span class="delta">{#each [['+', 'p', '+'], ['~', 't', '~'], ['-', 'm', '−']] as [k, c, t] (k)}{@const n = h.changes.filter(x => x.kind === k).length}{#if n}<i class={c}>{t}{n}</i>{/if}{/each}</span></button></li>{/each}</ol>
+        {:else if view === 'changes'}{#if revision && map}<div class="changes"><ol class="revs">{#each past as h, i (h.rev)}<li><button class:on={rev === i} onclick={() => { rev = i; }}><b>{h.subject}</b><small>{h.date} · {h.rev}</small><span class="delta">{#each [['+', 'p', '+'], ['~', 't', '~'], ['-', 'm', '−']] as [k, c, t] (k)}{@const n = h.changes.filter(x => x.kind === k).length}{#if n}<i class={c}>{t}{n}</i>{/if}{/each}</span></button></li>{/each}{#if reading}<li class="reading" role="status">Reading version {reading.done + 1} of {reading.of}…</li>{/if}</ol>
                 <div class="onmap"><Canvas picture={map} picked={null} onpick={pick} dim={c => !deltas.has(c.id)} readable={0.2}>{#snippet node(c, far)}<NodeCard {c} {far} badge={deltas.get(c.id)} />{/snippet}</Canvas>
-                <div class="what">{#each changesBy as [of, l] (of)}<section><h3><button onclick={() => { if (g!.items.has(of)) go(of); }}><i class="dot {g.items.get(of)?.kind ?? of.split(':')[0]}"></i>{of.slice(of.indexOf(':') + 1).split('.').slice(1).join('.')}</button><small>{kindName[of.split(':')[0]!]}</small></h3><ul>{#each l as c (c.what)}<li class={c.kind === '+' ? 'p' : c.kind === '-' ? 'm' : 't'}><i>{c.kind === '-' ? '−' : c.kind}</i><span><b>{c.what}</b>{#if c.from}<s>{c.from}</s>{/if}{#if c.to}<u>{c.to}</u>{/if}</span></li>{/each}</ul></section>{/each}</div></div></div>{:else}<p class="empty">No earlier version of this model can be read by today’s language, so there is nothing to compare.</p>{/if}
+                <div class="what">{#each changesBy as [of, l] (of)}<section><h3><button onclick={() => { if (g!.items.has(of)) go(of); }}><i class="dot {g.items.get(of)?.kind ?? of.split(':')[0]}"></i>{of.slice(of.indexOf(':') + 1).split('.').slice(1).join('.')}</button><small>{kindName[of.split(':')[0]!]}</small></h3><ul>{#each l as c (c.what)}<li class={c.kind === '+' ? 'p' : c.kind === '-' ? 'm' : 't'}><i>{c.kind === '-' ? '−' : c.kind}</i><span><b>{c.what}</b>{#if c.from}<s>{c.from}</s>{/if}{#if c.to}<u>{c.to}</u>{/if}</span></li>{/each}</ul></section>{/each}</div></div></div>{:else if reading}<p class="empty" role="status">Reading how the model changed{reading.of ? `: version ${reading.done + 1} of ${reading.of}` : ''}…</p>{:else}<p class="empty">No earlier version of this model can be read by today’s language, so there is nothing to compare.</p>{/if}
         {:else if view === 'code'}<div class="codeview"><nav class="files">{#each g.p.files as f, i (f.path)}<button class:on={file === i} onclick={() => { file = i; sel = null; }}>{f.path}</button>{/each}</nav><Code {g} {file} {sel} lens go={id => { go(id); if (g!.p.at[id]) file = g!.p.at[id]![0]; }} /></div>{/if}
         {/key}{:else if !problem}<p class="empty">Reading the model…</p>{/if}
     </main>

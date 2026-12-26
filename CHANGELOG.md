@@ -10,6 +10,13 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
 A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs at least that one, whose reaction worker leaves out what is slow.
 
+### In 0.8.0-beta.12: large models start at once
+
+- How the model changed in git is read when somebody opens *Changes*, no longer before the product starts: every version has to be loaded and
+  checked, which took a large model with a long past minutes. A process of its own does it, and shows each version as soon as it is read.
+- Stopped while the product still starts, `tarol-lens live` ends the product too. It went on alone until now.
+- `tarol-lens show` says which errors a model has without a stack trace.
+
 ### In 0.8.0-beta.11: windows of their own, and dividers
 
 - Every person, every system outside, the picture, the waiting work and the timeline can stand in a browser window of its own (*Own window*), so

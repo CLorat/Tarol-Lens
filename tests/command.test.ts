@@ -1,7 +1,7 @@
 // What the command says when it is used wrongly, and that a release that doesn't fit is stopped.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -32,6 +32,20 @@ test('a product runs on this machine, or not at all', () => {
             writeFileSync(join(at, 'tarol-lens.json'), JSON.stringify({ host: { url: 'http://127.0.0.1:5000' }, ...more })); const r = lens('test', at); assert.equal(r.code, 1, r.text); assert.ok(r.text.includes(says), r.text); assert.ok(!/\n\s+at /.test(r.text), r.text);
         }
     } finally { rmSync(at, { recursive: true, force: true }); }
+});
+
+test('stopped while the product starts, the lens ends what it started', async () => {
+    const at = mkdtempSync(join(tmpdir(), 'lens-stop-')), until = async (what: () => boolean) => { for (let i = 0; i < 150 && !what(); i++) await new Promise(ok => setTimeout(ok, 100)); assert.ok(what()); };
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    let end = () => { /* nothing runs yet */ };
+    try {
+        // a host that never connects
+        writeFileSync(join(at, 'host.mjs'), "import { writeFileSync } from 'node:fs'; writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000);");
+        mkdirSync(join(at, 'model')); writeFileSync(join(at, 'model', 'a.tarol'), 'context Empty\n'); writeFileSync(join(at, 'tarol.json'), '{}'); writeFileSync(join(at, 'tarol-lens.json'), JSON.stringify({ host: { run: 'node host.mjs', url: 'http://127.0.0.1:5099' } }));
+        const p = spawn(process.execPath, ['npm/dist/tarol-lens.js', 'live', at, '--port', '0'], { stdio: 'inherit' }), over = new Promise<number | null>(ok => { p.on('close', ok); setTimeout(() => { ok(null); }, 5000).unref(); }); end = () => { p.kill('SIGKILL'); };
+        await until(() => existsSync(join(at, 'pid')) && readFileSync(join(at, 'pid'), 'utf8') !== ''); const host = Number(readFileSync(join(at, 'pid'), 'utf8')); assert.ok(alive(host)); const lensOnly = end; end = () => { lensOnly(); if (alive(host)) process.kill(host, 'SIGKILL'); };
+        p.kill('SIGINT'); assert.equal(await over, 130); await until(() => !alive(host));
+    } finally { end(); rmSync(at, { recursive: true, force: true }); }
 });
 
 test('a release whose version, notes or build do not fit is stopped', () => {
