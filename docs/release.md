@@ -17,17 +17,21 @@ On the model of the other Tarol repositories. Two packages, one version, in lock
    `release`.
 
 `release.yml` runs the whole CI on the tagged commit, packs once, checks the packed files (`eng/verify-packages.sh`), writes the SBOM and publishes
-those bytes. A run that stopped half-way can be started again: what is on a feed already is skipped.
+those bytes. What is there already is skipped: a version on a feed, and the GitHub release.
+
+**When a job failed, or a public feed was set up after the release: re-run that job alone** (Actions → the run → the job → *Re-run*). It takes the
+packages of the run, which are kept for 30 days, so every feed has the same bytes. A new run builds them again. A job that was skipped reads the
+variable again when it is re-run **[verified]** (0.8.0-beta.12 went to nuget.org this way).
 
 ## Once, by the owner
 
 * **Settings → Environments → `release`**, with the owner as reviewer.
-* **nuget.org:** a Trusted Publishing policy for the repository `tarol-lens`, workflow `release.yml`, environment `release`, new packages
-  allowed, glob `Tarol.Lens`; then the repository variable `NUGET_USER` with the nuget.org user name (a variable of the environment is not seen by
-  the job's condition).
-* **npmjs.org** takes a trusted publisher only for a package that exists. So: release to GitHub Packages, put a short-lived token as
-  `NPM_TOKEN` into the environment `release`, start **First npm upload** with the version, add the trusted publisher on npmjs.com (repository
-  `tarol-lens`, workflow `release.yml`, environment `release`), set the variable `NPM_PUBLIC` to `true`, and delete the secret, the token and
-  `npm-first.yml`.
+* **nuget.org** (done 2026-12-26): a Trusted Publishing policy for the repository `Tarol-Lens`, workflow `release.yml`, environment `release`, new
+  packages allowed, glob `Tarol.Lens`; then the *repository* variable `NUGET_USER` with the nuget.org user name. As a variable of the environment
+  the job is skipped: its condition is read before it enters the environment **[verified]**.
+* **npmjs.org** takes a trusted publisher only for a package that exists, so 0.8.0-beta.12 went up with a token (2026-12-26; the workflow for it is
+  deleted). What is left: on npmjs.com, the package → Settings → Trusted publisher → GitHub Actions, organization or user `CLorat`, repository
+  `Tarol-Lens`, workflow `release.yml`, environment `release`, capitals as written here; then the *repository* variable `NPM_PUBLIC` = `true`.
+  Shortly before a release: a new entry may lapse when nothing is published with it for two days **[unverified]**.
 
-No token of a public feed is stored afterwards.
+No token of a public feed is stored.

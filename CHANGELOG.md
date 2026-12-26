@@ -5,6 +5,9 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 
 ## [Unreleased]
 
+- `Tarol.Lens` is on nuget.org and `@clorat/tarol-lens` on npmjs.org, from 0.8.0-beta.12 on; GitHub Packages keeps both.
+- The packages name their repository as GitHub does, `CLorat/Tarol-Lens`.
+
 ## [0.8.0]
 
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
