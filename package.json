@@ -4,7 +4,7 @@
   "private": true,
   "description": "Tarol Lens: the viewer, the stage and the player (npm), and the probe inside the host (NuGet)",
   "license": "AGPL-3.0-only",
-  "repository": { "type": "git", "url": "git+https://github.com/CLorat/tarol-lens.git" },
+  "repository": { "type": "git", "url": "git+https://github.com/CLorat/Tarol-Lens.git" },
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {

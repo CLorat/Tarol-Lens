@@ -34,7 +34,7 @@ export function sbom({ files, bundled, locks, version, timestamp }) {
     for (const { ref, prefix, p } of refs.values()) for (const name of Object.keys(p.dependencies ?? {})) { const on = refs.get(`${prefix}node_modules/${name}`); if (on) edges.get(ref).add(on.ref); }
     const byKey = ([a], [b]) => a < b ? -1 : 1;
     const body = {
-        metadata: { timestamp, component: { type: 'application', 'bom-ref': top, name: 'Tarol Lens', version, ...AGPL, purl: top, externalReferences: [{ type: 'vcs', url: 'https://github.com/CLorat/tarol-lens' }] } },
+        metadata: { timestamp, component: { type: 'application', 'bom-ref': top, name: 'Tarol Lens', version, ...AGPL, purl: top, externalReferences: [{ type: 'vcs', url: 'https://github.com/CLorat/Tarol-Lens' }] } },
         components: [...components].sort(byKey).map(([, c]) => c), dependencies: [...edges].sort(byKey).map(([ref, on]) => ({ ref, dependsOn: [...on].sort() })),
     };
     // a UUID (version 8, "custom") of the content: the same content, the same serial number

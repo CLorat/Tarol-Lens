@@ -163,11 +163,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.pack.outputs.version }}
           PRERELEASE: ${{ needs.pack.outputs.prerelease == 'true' && '--prerelease' || '' }}
-        run: >-
-          gh release create "$GITHUB_REF_NAME" release/*.cdx.json --repo "$GITHUB_REPOSITORY" --verify-tag
-          --title "Tarol Lens $VERSION"
-          --notes-file release/release-notes.md
-          $PRERELEASE
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then echo "the release $GITHUB_REF_NAME is there already"; exit 0; fi
+          gh release create "$GITHUB_REF_NAME" release/*.cdx.json --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Tarol Lens $VERSION" --notes-file release/release-notes.md $PRERELEASE
 
   # The same bytes on nuget.org and npmjs.org. Jobs of their own, after the release: a public registry can refuse a package or be down
   # without stopping it, and only these jobs can ask for an identity token. Each is off until its variable is set.
