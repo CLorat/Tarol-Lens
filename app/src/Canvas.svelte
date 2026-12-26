@@ -3,7 +3,7 @@
     import { untrack, type Snippet } from 'svelte';
     import { routeAll, type Wire as RWire } from './graph/route';
     import { pinY, type Card, type Picture } from './scenes';
-    let { picture, picked = null, onpick, node, dim, still = false, readable = 0.62, chain = true, home = null, glow = null, hot = null }: { picture: Picture; picked?: string | null; onpick?: (c: Card | null) => void; node: Snippet<[Card, boolean]>; dim?: (c: Card) => boolean; still?: boolean; readable?: number; chain?: boolean; home?: string | null; glow?: Set<string> | null; hot?: string | null } = $props();
+    let { picture, picked = null, onpick, node, dim, still = false, readable = 0.62, chain = true, home = null, glow = null, hot = null, more }: { picture: Picture; picked?: string | null; onpick?: (c: Card | null) => void; node: Snippet<[Card, boolean]>; dim?: (c: Card) => boolean; still?: boolean; readable?: number; chain?: boolean; home?: string | null; glow?: Set<string> | null; hot?: string | null; /** More buttons beside the zoom. */ more?: Snippet } = $props();
     let el: HTMLDivElement | undefined = $state(), tx = $state(0), ty = $state(0), k = $state(1), vw = $state(900), vh = $state(600), glide = $state(false);
     let hover: string | null = $state(null);
     const by = $derived(new Map(picture.cards.map(c => [c.id, c])));
@@ -39,7 +39,7 @@
     /** The inspector opens over what was picked: bring it back into view. */
     function inView() { const c = picked ? by.get(picked) : undefined; if (!c) return; const l = c.x * k + tx, r = (c.x + c.w) * k + tx; if (l > vw - 60 || r > vw) { glide = true; tx -= Math.min(l - 40, r - vw + 40); setTimeout(() => { glide = false; }, 950); } }
     $effect(() => { void picture; void el; untrack(() => { fit(readable); }); });
-    $effect(() => { if (!el) return; const r = new ResizeObserver(() => { vw = el!.clientWidth; vh = el!.clientHeight; inView(); }); r.observe(el); return () => { r.disconnect(); }; });
+    $effect(() => { if (!el) return; /* of the window the picture is in: an observer runs when its own window is drawn, and the main one may be minimised */ const r = new (el.ownerDocument.defaultView as typeof globalThis & Window).ResizeObserver(() => { const hidden = !vw; vw = el!.clientWidth; vh = el!.clientHeight; if (hidden && vw) fit(readable); else inView(); }); r.observe(el); return () => { r.disconnect(); }; });
     const zoom = (f: number, x = vw / 2, y = vh / 2) => { const n = Math.min(3, Math.max(0.08, k * f)); tx = x - (x - tx) * (n / k); ty = y - (y - ty) * (n / k); k = n; };
     let drag: [number, number, boolean] | null = null;
     const down = (e: PointerEvent) => { if ((e.target as Element).closest('.tools, .mini')) return; drag = [e.clientX - tx, e.clientY - ty, false]; };
@@ -77,7 +77,7 @@
             </div>
         {/each}
     </div>
-    <div class="tools"><button onclick={() => { zoom(1 / 1.25); }} aria-label="Zoom out">−</button><button onclick={() => { zoom(1.25); }} aria-label="Zoom in">+</button><button onclick={() => { fit(); }}>Fit</button></div>
+    <div class="tools"><button onclick={() => { zoom(1 / 1.25); }} aria-label="Zoom out">−</button><button onclick={() => { zoom(1.25); }} aria-label="Zoom in">+</button><button onclick={() => { fit(); }}>Fit</button>{@render more?.()}</div>
     {#if picture.cards.length > 8}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <svg class="mini" width={mm.w + 12} height={mm.h + 12} onclick={e => { const r = (e.currentTarget as Element).getBoundingClientRect(); tx = vw / 2 - ((e.clientX - r.left - 6) / mm.s + box[0]) * k; ty = vh / 2 - ((e.clientY - r.top - 6) / mm.s + box[1]) * k; }}>

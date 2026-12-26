@@ -8,6 +8,9 @@
     let act = 0; const did = (what, e, x = {}) => { send({ t: 'act', act: ++act, what, role: roleOf(e), name: labelOf(e).slice(0, 80), dialog: inside(e), row: text(e.closest('tr,[role=row]')).slice(0, 300) || undefined, size: [innerWidth, innerHeight], route: location.hash, ...x }); };
     addEventListener('click', e => { const x = e.target.closest?.('button,a,[role=button],[role=link],[role=option],[role=menuitem],[role=tab],summary'); if (x) did('click', x); }, true);
     addEventListener('change', e => { const x = e.target; if (!x.matches?.('input,select,textarea') || x.type === 'password') return; did(x.type === 'checkbox' || x.type === 'radio' ? 'click' : x.tagName === 'SELECT' ? 'select' : 'fill', x, { value: x.type === 'file' ? '(a file)' : x.tagName === 'SELECT' ? text(x.selectedOptions[0]) : x.value }); }, true);
+    // In a pane or a window of the lens it says where it is: a window goes on where the pane was, a pane where the window was, and a lens that was loaded again finds its windows.
+    const [, own, key, lens] = /^lens-(pane|window):([^:]*):(http:\/\/(?:lens\.localhost|localhost|127\.0\.0\.1)(?::\d+)?)$/.exec(window.name) ?? [], to = own === 'window' ? window.opener : own ? window.parent : null;
+    if (to) { const here = () => { if (!to.closed) to.postMessage({ lens: 'page', key, own: own === 'window', at: location.pathname + location.search + location.hash }, lens); }; here(); setInterval(here, 500); addEventListener('pagehide', here); }
     const real = window.fetch; let n = 0;
     window.fetch = async (input, init) => {
         const q = new Request(input, init), url = new URL(q.url), id = ++n, trace = (q.headers.get('traceparent') ?? '').split('-')[1];
