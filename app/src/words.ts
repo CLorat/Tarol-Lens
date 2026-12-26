@@ -1,4 +1,5 @@
 // A declaration in plain sentences, written from the model: no text of its own, nothing guessed. [[id|text]] is a link.
+import { spanText } from './interp.js';
 import { Graph, exprText, spaced, typeText } from './model.js';
 import type { ExprIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 const and = (l: string[], w = 'and') => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} ${w} ${l.at(-1)}`;
@@ -27,6 +28,7 @@ export function words(g: Graph, id: string, lang: string): string[] {
         if (x.schedule) out.push(`Runs on a schedule (${x.schedule.cron}${x.schedule.zone ? ', ' + x.schedule.zone : ''}).`);
         if (who.length) out.push(`${and(who.map(w => N(w.role) + (w.when ? ' (own only)' : '')), 'or')} may ${x.kind === 'create' ? 'use it to create a new' : x.kind === 'orStart' ? 'use it on the' : 'use it on a'} ${L(agg)}.`);
         else if (!x.internal && !x.reactsTo && !x.schedule) out.push('No role may use it.');
+        if (x.signIn) out.push(`Whoever uses it signed in at most ${spanText(x.signIn.maxAgeMs)} ago${x.signIn.factors.length ? `, with ${and(x.signIn.factors, 'or')}` : x.signIn.secondFactor ? ', with a second factor' : ''}.`);
         if (x.transitions) out.push(`Only while it is ${and(x.transitions.from, 'or')}.`);
         for (const s of x.skips) out.push(`Does nothing if ${say(s)}.`);
         for (const q of x.guards) { const err = c.errors.find(e => e.name === q.error.name && e.aggregate === q.error.aggregate); out.push(`${q.condition ? `Refused unless ${say(q.condition)}` : 'Checked by C# code'}: “${err?.labels[lang] ?? err?.labels['en'] ?? q.error.name}”`); }

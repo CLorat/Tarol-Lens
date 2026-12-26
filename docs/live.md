@@ -63,6 +63,7 @@ Ada and Sam stay who they are, side by side, and the lens knows by the address w
 * The page signs them in itself when its development sign-in can be told so (`page.as`). Otherwise the lens names them to the host, with a header that
   only counts with its key: the product's own sign-in runs, and who and which roles are replaced. The tenant stays. So a product whose development
   host takes everybody for one person has several on the stage. Who signed in by hand in a pane, with a token or a cookie, stays who they are.
+  Whom the lens names signed in just now with every second factor, unless the product's own sign-in says when it was (`auth_time`).
   **[verified]** by `tests/signin.test.ts`
 * Who is there: `people` in `tarol-lens.json`, else the people the model declares for its tests (`person rita: Rider`), else one person for each role.
 * The timeline has a line for each once several act. The recorded browser test has a page for each (`const sam = await lens.as('sam')`).
@@ -138,7 +139,8 @@ running product**, and the Live view lets you watch it. No line of the model or 
 * **`given` and `when`** are the product's own HTTP requests. The routes come from the model, and where the host mapped them from the host itself.
 * **People.** Where the model declares them (`person rita: Rider`), they have these roles, and a test can say what they may *not* do. Otherwise each gets
   the fewest roles that may run their commands. The probe signs them in, with a header that only counts with the key of the running lens. The
-  product's own policies then decide, as for anybody.
+  product's own policies then decide, as for anybody. They signed in just now, at the test's time and with every second factor, so a command that asks
+  for that (`signIn within 5 min`) runs. A test can't say yet that somebody's sign-in is too old. **[verified]** by `tests/signin.test.ts`
 * **`then waits`** and **`then runs IssueInvoice`** look at the outbox and let one reaction go. **`then emits Issued { … } -> bill`** remembers which
   invoice that was, for the steps after it.
 * **`from BikeOutOnce`**: the steps of that test play first, and are shown.

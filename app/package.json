@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": { "data": "../../Tarol-Language/node_modules/.bin/tsx tools/data.mts", "tests": "../../Tarol-Language/node_modules/.bin/tsx tools/tests.mts", "replay": "../../Tarol-Language/node_modules/.bin/tsx tools/replay.mts", "build": "vite build", "dev": "vite --port 4791" },
   "devDependencies": {
-    "@clorat/tarol-design": "0.8.0-beta.12",
+    "@clorat/tarol-design": "0.8.0-beta.13",
     "@fontsource-variable/ibm-plex-sans": "5.2.8",
     "@fontsource/ibm-plex-mono": "5.2.7",
     "@sveltejs/vite-plugin-svelte": "7.3.2",

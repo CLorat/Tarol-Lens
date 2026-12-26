@@ -5,13 +5,18 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 
 ## [Unreleased]
 
-- `Tarol.Lens` is on nuget.org and `@clorat/tarol-lens` on npmjs.org, from 0.8.0-beta.12 on; GitHub Packages keeps both.
-- The packages name their repository as GitHub does, `CLorat/Tarol-Lens`.
-
 ## [0.8.0]
 
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
 A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs at least that one, whose reaction worker leaves out what is slow.
+
+### In 0.8.0-beta.13: commands that ask for a fresh sign-in
+
+- Reads models of Tarol-Language `0.8.0-beta.13`: a command with `signIn within 5 min …` says so in the picture.
+- The people of the lens signed in just now, at the host's time and with every second factor, so such a command runs on the stage and in tests. It
+  answered 403 (`Auth.NoSignInTime`) for everybody the lens named. A product whose own sign-in says when it was (`auth_time`) is believed.
+- `Tarol.Lens` is on nuget.org and `@clorat/tarol-lens` on npmjs.org, from 0.8.0-beta.12 on; GitHub Packages keeps both.
+- The packages name their repository as GitHub does, `CLorat/Tarol-Lens`.
 
 ### In 0.8.0-beta.12: large models start at once
 
