@@ -83,6 +83,7 @@ FAIL ReturnPricesTheRide, 24 ms
 
 * It gets a tenant of its own, where nothing has happened, and stands at the test's time. The product's data stays as it is.
 * A person has the roles the model declares (`person rita: Rider`). Without that they get the fewest that may run their commands.
+  They signed in just now with every second factor: `signIn within 5 min` always lets them through.
 * `then reactions` and `later` run what is due; between steps nothing runs by itself.
 * A command only a reaction runs is played by letting the waiting reaction go. When none waits, the test isn't playable.
 * A list is read after it has caught up.

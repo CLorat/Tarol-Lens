@@ -7,13 +7,14 @@ import { Stage } from '../server/stage.ts';
 
 const root = process.cwd(), tenant = '0193f5a0-0000-7000-8000-000000000001', hosts: Running[] = [], stages: Stage[] = [];
 /** The example, which takes every request for desk, a mechanic; its own page is not needed, so the host stands in for it. */
-async function started(signsIn: boolean): Promise<Stage> {
+async function started(signsIn: boolean, more: Record<string, string> = {}): Promise<Stage> {
     const url = `http://127.0.0.1:${await freePort()}`, port = await freePort(), stage = new Stage({ port, pages: '', agent: '', page: new URL(url), signsIn }); stages.push(stage); await stage.listen();
-    const host = new Running('host', 'dotnet demo/Rentals.Live/bin/Debug/net11.0/Rentals.Live.dll --Logging:LogLevel:Default=Warning', root, { ...attached(`${root}/npm/dist/probe/Tarol.Lens.dll`, `http://127.0.0.1:${stage.port}`), ASPNETCORE_URLS: url, DevSignIn__Everybody: 'desk:mechanic' }, false); hosts.push(host);
+    const host = new Running('host', 'dotnet demo/Rentals.Live/bin/Debug/net11.0/Rentals.Live.dll --Logging:LogLevel:Default=Warning', root, { ...attached(`${root}/npm/dist/probe/Tarol.Lens.dll`, `http://127.0.0.1:${stage.port}`), ASPNETCORE_URLS: url, DevSignIn__Everybody: 'desk:mechanic', ...more }, false); hosts.push(host);
     await Promise.race([stage.ready(), host.ended.then(() => { throw new Error(host.tail.join('\n')); })]); stage.seat([{ name: 'ada', host: 'ada', roles: ['rider'] }, { name: 'mo', host: 'mo', roles: ['mechanic'] }]); return stage;
 }
-let lens: Stage, page: Stage;
-before(async () => { [lens, page] = await Promise.all([started(false), started(true)]); });
+/** `fresh`: a rental asks for a security key within the last five minutes. `old`: the product's own sign-in also says when it was, long ago. */
+let lens: Stage, page: Stage, fresh: Stage, old: Stage;
+before(async () => { [lens, page, fresh, old] = await Promise.all([started(false), started(true), started(false, { FreshSignIn: 'true' }), started(false, { FreshSignIn: 'true', DevSignIn__SignedInAt: '1000000000' })]); });
 after(() => { for (const x of hosts) x.stop(); for (const x of stages) x.close(); });
 /** Starts a rental in this person's pane: what the host answers, and who it says it was. */
 async function rents(stage: Stage, pane: string, headers: Record<string, string> = {}) {
@@ -41,4 +42,15 @@ test('a page that signs its people in is left alone', async () => {
 });
 test('a page can name nobody by itself', async () => {
     const forged = Buffer.from(JSON.stringify({ user: 'ada', roles: ['rider'], tenant, key: 'guessed' })).toString('base64'); assert.deepEqual(await rents(page, 'mo', { 'tarol-lens-person': forged }), { status: 403 });
+});
+test('a command that asks for a fresh sign-in takes the people of the lens', async () => {
+    assert.deepEqual(await rents(fresh, 'ada'), { status: 201, who: 'User:ada', tenant });
+    assert.equal((await fresh.ask({ what: 'time', ms: 3 * 3_600_000 })).ok, true); // the lens moved the host's clock on: they signed in at that time, too
+    assert.deepEqual(await rents(fresh, 'ada'), { status: 201, who: 'User:ada', tenant });
+    assert.deepEqual(await rents(fresh, 'mo', { authorization: 'Bearer dev:ben:rider' }), { status: 403 }); // signed in by hand, and the product doesn't know when
+    const own = Stage.tenant(); fresh.seat([{ name: 'ada', host: 'ada', roles: ['rider'] }], own); // as in a test of the model
+    assert.deepEqual(await rents(fresh, 'ada'), { status: 201, who: 'User:ada', tenant: own });
+});
+test('a product that says when its person signed in is believed', async () => {
+    assert.deepEqual(await rents(old, 'ada'), { status: 401 });
 });

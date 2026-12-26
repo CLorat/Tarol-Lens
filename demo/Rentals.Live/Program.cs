@@ -31,7 +31,8 @@ var tarol = builder.Services.AddTarol(Rentals.GeneratedModule.Module.With(new Se
     .UseNpgsqlOrInMemoryStore(database, builder.Environment)
     .AddReactionWorker();
 tarol = (database is null ? tarol.UseInMemoryReadModels() : tarol.UseNpgsqlReadModels())
-    .AddSecurity(roles => { })
+    // FreshSignIn=true: a rental asks for a security key within the last five minutes, as `signIn within 5 min with hwk` in the model would
+    .AddSecurity(roles => { if (builder.Configuration.GetValue<bool>("FreshSignIn")) roles.FreshSignIn<StartRental>(TimeSpan.FromMinutes(5), "hwk"); })
     .AddEndpoints()
     .AddFindings(f => f.Add(RentalsFindings.Rules))
     // global search over the model's searchable aggregates (RentalsSearch); in memory here, UseNpgsqlSearch() in production
@@ -50,6 +51,7 @@ if (builder.Environment.IsDevelopment())
         .AddScheme<DevSignIn.Settings, DevSignIn>(DevSignIn.Name, o =>
         {
             o.Everybody = builder.Configuration["DevSignIn:Everybody"];
+            o.SignedInAt = builder.Configuration["DevSignIn:SignedInAt"];
             o.ForwardDefaultSelector = http => http.Request.Cookies.Keys.Any(k => k.StartsWith(".AspNetCore.", StringComparison.Ordinal)) ? "Cookies" : null;
         });
 else
@@ -75,7 +77,7 @@ app.Run();
 sealed class DevSignIn(IOptionsMonitor<DevSignIn.Settings> options, ILoggerFactory logger, UrlEncoder encoder)
     : AuthenticationHandler<DevSignIn.Settings>(options, logger, encoder)
 {
-    public sealed class Settings : AuthenticationSchemeOptions { public string? Everybody { get; set; } }
+    public sealed class Settings : AuthenticationSchemeOptions { public string? Everybody { get; set; } public string? SignedInAt { get; set; } }
 
     public const string Name = "Dev";
     public const string Tenant = "0193f5a0-0000-7000-8000-000000000001";
@@ -84,7 +86,10 @@ sealed class DevSignIn(IOptionsMonitor<DevSignIn.Settings> options, ILoggerFacto
     {
         var header = Request.Headers.Authorization.ToString();
         if ((header.StartsWith("Bearer dev:", StringComparison.Ordinal) ? header["Bearer dev:".Length..] : Options.Everybody) is not { } who) return Task.FromResult(AuthenticateResult.NoResult());
-        return Task.FromResult(Person(who) is { } person ? AuthenticateResult.Success(new AuthenticationTicket(person, Name)) : AuthenticateResult.Fail("dev:<user>:<roles>"));
+        if (Person(who) is not { } person) return Task.FromResult(AuthenticateResult.Fail("dev:<user>:<roles>"));
+        // when they signed in (seconds since 1970), with a security key: for a host whose sign-in says so
+        if (Options.SignedInAt is { } at) ((ClaimsIdentity)person.Identity!).AddClaims([new("auth_time", at), new("amr", "hwk")]);
+        return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(person, Name)));
     }
 
     /// <summary><c>&lt;user&gt;:&lt;role&gt;[,&lt;role&gt;]</c></summary>
