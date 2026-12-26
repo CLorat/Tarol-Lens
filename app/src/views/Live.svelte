@@ -68,13 +68,13 @@
     const where = (key: string, at?: string) => { const p = people.find(x => x.host === key); if (!g.p.page || !p && key) return undefined; if (!at) return address(p); return p && g.p.page.as ? address(p, at.includes('#/') ? at.slice(at.indexOf('#') + 1) : at) : new URL(address(p)).origin + at; };
     const pages = new PeopleWindows(where), parts: Record<string, { show(): void } | undefined> = {}, out: Record<string, boolean> = $state({ picture: false, waiting: false, timeline: false, ...Object.fromEntries(systems.map(s => [`~${s.name}`, false])) });
     onDestroy(() => { pages.stop(); });
-    const isOut = (key: string) => key in pages.open || !!out[key], outs = $derived([...Object.keys(pages.open), ...Object.keys(out).filter(k => out[k])]), here = $derived(open.filter(k => !isOut(k))), lead = $derived(here.includes(front) ? front : here.at(-1));
+    const isOut = (key: string) => pages.open.has(key) || !!out[key], outs = $derived([...pages.open.keys(), ...Object.keys(out).filter(k => out[k])]), here = $derived(open.filter(k => !isOut(k))), lead = $derived(here.includes(front) ? front : here.at(-1));
     const titleOf = (key: string) => ({ picture: 'Picture', waiting: 'Waiting', timeline: 'Timeline' })[key] ?? (key.startsWith('~') ? systems.find(s => s.name === key.slice(1))?.title : people.find(p => p.host === key)?.name) ?? 'The product';
     const blocked = () => { refused = 'The browser opened no window. It often allows one for each click: click again, or allow pop-ups for this page.'; };
     const undock = (key: string) => {
         refused = ''; if (key in out) { if (key.startsWith('~') && !open.includes(key)) open = [...open, key]; out[key] = true; flushSync(); } else { const r = document.querySelector(`iframe[name^="lens-pane:${key}:"]`)?.getBoundingClientRect(); if (!pages.show(key, Math.min(900, Math.max(420, Math.round(r?.width ?? 0))), Math.max(600, Math.round(r?.height ?? 0)))) blocked(); }
     };
-    const bring = (key: string) => { if (key in pages.open) pages.show(key); else parts[key]?.show(); };
+    const bring = (key: string) => { if (pages.open.has(key)) pages.show(key); else parts[key]?.show(); };
     const dock = (key: string) => { if (key in out) out[key] = false; else pages.close(key); if (key.startsWith('~') || !(key in out)) { if (!open.includes(key)) open = [...open, key]; front = key; } };
     // which were out is remembered: after a reload one click opens them again, or as many of them as the browser allows for one
     // svelte-ignore state_referenced_locally
