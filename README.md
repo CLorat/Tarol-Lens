@@ -7,6 +7,10 @@ what you do by hand becomes a new one.
 
 ![A test of the model plays on the running product: its text and the product's page on the left, what happened in the model on the right](docs/screenshots/play-test.png)
 
+Each person, each system outside and each part of the picture can have a browser window of its own:
+
+![Two people in the main window; the picture, the timeline, the waiting work and the payment service each in a window of their own](docs/screenshots/windows.png)
+
 ```bash
 npm install --save-dev --save-exact @clorat/tarol-lens     # the version of your TarolVersion
 npm pkg set scripts.lens=tarol-lens

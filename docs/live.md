@@ -89,6 +89,34 @@ shows it as written by hand and says which command records the same.
 is marked overdue and no invoice is issued. **[verified]**: with a call unanswered, *Run all that is due* waited 20 seconds for nothing. The lens
 now says it: `starts when collect-payment is done`.
 
+## Arranging it: windows of their own, and dividers
+
+![Two people in the main window; the picture, the timeline, the waiting work and the payment service each in a window of their own](screenshots/windows.png)
+
+*(The six windows of one run, put side by side for the picture.)* **[verified]** by `tests/windows.spec.ts` in Chromium; each of its checks was
+seen to fail with the lens broken on purpose. **[unverified]** in Firefox and Safari.
+
+* **Own window** is on every person and every system outside, on the picture, the waiting work and the timeline. What stays takes the room. Closing
+  such a window, or its × in the line *In windows of their own*, brings the part back; its name there brings the window to the front.
+* A **person's window goes on where the pane was**, and the pane where the window was. It is the product's page at the same address
+  (`http://ada.lens.localhost:4801`), so who clicked is known as before. The product's own links and *Reload* work in it.
+* The other parts are the lens' own and follow it at once: a click in the picture's window shows its details there, *Run* in the waiting work's
+  window lets work go.
+* The **lines between the parts** can be moved, with the mouse or the arrow keys, and a double click puts them back. The browser remembers them.
+* *Open … again* offers the windows of the last time after the lens was reloaded or started again, because a browser opens a window only for a click.
+  A browser that allows one window per click says so; allow pop-ups for `lens.localhost` to get all of them at once.
+
+**How.** `Undock` and `SplitPane` of `@clorat/tarol-design` (Tarol-Svelte, `docs/migration/undock.md`), so any Tarol product can do the same with parts of
+its own pages. A person's page is another origin and can't be moved: the script the lens puts into it tells the lens where it is, and the
+proxy leaves out `Cross-Origin-Opener-Policy`, as it leaves out the headers against frames.
+
+What it doesn't do:
+
+* The main window has to stay open. When it is closed or reloaded, the lens' own parts go back into it; the people's windows stay, and a lens that
+  is opened again finds them.
+* A part starts anew in the other window: what was typed under *As if …* and not sent is gone.
+* A sign-in that a product keeps in the page's `sessionStorage`, without `page.as`, is asked for again in a new window.
+
 ## The model's tests on the running product
 
 `tarol generate` turns the tests of a model into .NET tests of the change pipeline, in memory. `tarol-lens test` plays the **same text on the
@@ -222,7 +250,7 @@ The probe reads around these gaps; a tool people rely on should not.
 * Several people act one after another. Holding two requests, to let them go in an order you choose, isn't built.
 * With a real login each person signs in by hand in their own pane, and the
   provider has to accept the address `http://ada.lens.localhost:4801` for its way back. **[open]** Safari may not find such addresses.
-* A pane shows what its page shows: when somebody else changes something, a page that doesn't listen for changes stays as it was. *Reload* reads it again.
+* A pane shows what its page shows: when somebody else changes something, a page that doesn't listen for changes stays as it was. *Reload* reads it again, where it is.
 * A system outside that signs in like a person and uses the ordinary API, instead of a webhook, can't be played yet. Nor one without HTTP.
 * A mock proves what the product does with an answer, not that the real system answers so.
 * A webhook belongs to one tenant, so in a test's own tenant the payment service can be asked but can't report back.
