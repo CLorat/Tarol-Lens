@@ -37,12 +37,12 @@ test('a product runs on this machine, or not at all', () => {
 test('a release whose version, notes or build do not fit is stopped', () => {
     const at = mkdtempSync(join(tmpdir(), 'lens-release-')), release = (...args: string[]) => run(join(at, 'eng/release.mjs'), args);
     try {
-        for (const f of ['eng/release.mjs', 'package.json', 'package-lock.json', 'npm/package.json', 'npm/README.md', 'probe/Tarol.Lens/README.md', 'Directory.Build.props', 'CHANGELOG.md']) { mkdirSync(join(at, f, '..'), { recursive: true }); cpSync(f, join(at, f)); }
+        for (const f of ['eng/release.mjs', 'package.json', 'package-lock.json', 'npm/package.json', 'npm/README.md', 'probe/Tarol.Lens/README.md', 'Directory.Build.props', 'CHANGELOG.md', ...['app', 'demo/rentals-ui'].flatMap(d => [`${d}/package.json`, `${d}/package-lock.json`])]) { mkdirSync(join(at, f, '..'), { recursive: true }); cpSync(f, join(at, f)); }
         mkdirSync(join(at, 'npm/dist')); writeFileSync(join(at, 'npm/dist/tarol-lens.js'), '');
         assert.equal(release('check', version).code, 0, release('check', version).text);
         const other = release('check', '9.9.9'); assert.equal(other.code, 1);
-        for (const says of ['npm/package.json: version', 'package-lock.json: version', 'TarolVersion', 'npm/README.md: tells to install', 'CHANGELOG.md has no "## [9.9.9]"']) assert.ok(other.text.includes(says), `${says} is missing in ${other.text}`);
-        assert.equal(release('set-version', '9.9.9').code, 0); assert.equal(release('check', '9.9.9').text.match(/::error::/g)?.length, 1, 'only the changelog is left');
+        for (const says of ['npm/package.json: version', 'package-lock.json: version', 'TarolVersion', 'npm/README.md: tells to install', 'app/package.json: uses tarol-svelte', 'demo/rentals-ui/package-lock.json: uses tarol-svelte', 'CHANGELOG.md has no "## [9.9.9]"']) assert.ok(other.text.includes(says), `${says} is missing in ${other.text}`);
+        assert.equal(release('set-version', '9.9.9').code, 0); assert.deepEqual([...release('check', '9.9.9').text.matchAll(/::error::(\S+)/g)].map(m => m[1]), ['app/package-lock.json:', 'demo/rentals-ui/package-lock.json:', 'CHANGELOG.md'], 'only the changelog is left, and the lockfiles, which need the released packages');
         rmSync(join(at, 'npm/dist/tarol-lens.js')); assert.match(release('check', '9.9.9').text, /missing \(eng\/build\.sh\)/);
         assert.equal(release('version', 'v1.2').code, 1);
     } finally { rmSync(at, { recursive: true, force: true }); }

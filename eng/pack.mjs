@@ -4,7 +4,7 @@
 //   node eng/pack.mjs [--server]      --server: only the command, when nothing else changed
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { notices } from './notices.mjs';
@@ -31,7 +31,7 @@ if (all) {
     mkdirSync(join(dist, 'probe'), { recursive: true }); cpSync(join(root, 'probe', 'Tarol.Lens', 'bin', 'Release', 'net11.0', 'Tarol.Lens.dll'), join(dist, 'probe', 'Tarol.Lens.dll'));
     // what the package contains of others: the bundle's packages, and the viewer's
     const bundled = new Set(); for (const [file, { bytesInOutput }] of Object.values(metafile.outputs).flatMap(o => Object.entries(o.inputs))) { const folder = /^.*node_modules\/(?:@[^/]+\/)?[^/]+/.exec(file)?.[0]; if (folder && bytesInOutput > 0) bundled.add(folder); }
-    for (const p of ['svelte', '@fontsource-variable/ibm-plex-sans', '@fontsource/ibm-plex-mono']) bundled.add(join('app', 'node_modules', p));
+    for (const p of JSON.parse(readFileSync(join(root, 'artifacts', 'viewer.json'), 'utf8'))) bundled.add(relative(root, p));
     writeFileSync(join(root, 'artifacts', 'bundled.json'), JSON.stringify([...bundled].sort(), null, 2) + '\n');
     writeFileSync(join(pkg, 'THIRD-PARTY-NOTICES.txt'), notices(root, [...bundled].sort()));
     for (const f of ['LICENSE', 'NOTICE']) cpSync(join(root, f), join(pkg, f));

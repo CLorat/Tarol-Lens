@@ -8,7 +8,17 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 ## [0.8.0]
 
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
-A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs that one, whose reaction worker leaves out what is slow.
+A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs at least that one, whose reaction worker leaves out what is slow.
+
+### In 0.8.0-beta.11: windows of their own, and dividers
+
+- Every person, every system outside, the picture, the waiting work and the timeline can stand in a browser window of its own (*Own window*), so
+  several people and the whole picture are in sight at once, on one screen or more. A person's window goes on where the pane was, and back.
+- The lines between the parts can be moved, with the mouse or the arrow keys, and are remembered.
+- *Reload* reads a person's page again where it is, instead of at its start. It is in reach beside every person now.
+- The waiting work stands in columns when it has the room.
+- The product's page reaches the browser without `Cross-Origin-Opener-Policy`: with it, a window would lose the lens that opened it.
+- `@clorat/tarol-design` is part of the viewer. `THIRD-PARTY-NOTICES.txt` now lists what the build put into the viewer; `clsx` was missing.
 
 ### In 0.8.0-beta.10: people without a sign-in, and calls that wait
 

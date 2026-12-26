@@ -13,7 +13,7 @@
     let projects: [string, string][] = $state.raw([]);
     const views = [['overview', 'Overview'], ['map', 'Map'], ['flow', 'Flow'], ['life', 'Lifecycle'], ['trace', 'Trace'], ['play', 'Play'], ['live', 'Live'], ['access', 'Access'], ['changes', 'Changes'], ['code', 'Code']] as const;
     type View = typeof views[number][0];
-    let key: string = $state(''), g: Graph | null = $state.raw(null), view: View = $state('overview'), sel: string | null = $state(null), lang = $state('en'), side = $state(true);
+    let key: string = $state(''), g: Graph | null = $state.raw(null), view: View = $state('overview'), sel: string | null = $state(null), away: string[] = $state.raw([]), lang = $state('en'), side = $state(true);
     let flowOf = $state(''), lifeOf = $state(''), traceOf = $state(''), data = $state(true), reads = $state(true), checksOn = $state(true), covered = $state(false), test: string | null = $state(null), as = $state(''), rev = $state(0), file = $state(0), problem = $state('');
     async function open(k: string, v?: View) {
         problem = ''; try { const r = await fetch(`data/${k}.json`); if (!r.ok) throw new Error(`data/${k}.json: ${r.status}`); const x = new Graph(await r.json() as Project), f = x.p.start ?? {};
@@ -57,6 +57,7 @@
     let mapC: Canvas | undefined = $state(), flowC: Canvas | undefined = $state();
     $effect(() => { const w = window as unknown as Record<string, unknown>; w['lens'] = { show, go, open, get map() { return mapC; }, get flow() { return flowC; }, set: (o: Record<string, unknown>) => { if ('trace' in o) traceOf = o['trace'] as string; if ('covered' in o) covered = !!o['covered']; if ('rev' in o) rev = o['rev'] as number; if ('as' in o) as = o['as'] as string; if ('data' in o) data = !!o['data']; if ('test' in o) test = o['test'] as string; } }; });
 </script>
+{#snippet details()}{#if g && sel && g.items.has(sel)}<div class="right"><button class="x" onclick={() => { sel = null; }} aria-label="Close details">✕</button><Inspector {g} {sel} {go} {lang} open={show} /></div>{/if}{/snippet}
 <svelte:window onkeydown={keys} onhashchange={hash} />
 <div class="app" class:side={side && view !== 'live'} class:insp={sel !== null && view !== 'overview' || sel !== null && view === 'overview'}>
     <header class="top">
@@ -75,6 +76,7 @@
     <main>
         {#if problem}<p class="fails">{problem}</p>{/if}
         {#if g}{#key g}
+        {#if view === 'live' || away.length}<div class="keep" hidden={view !== 'live'}><Live {g} {go} {details} bind:away /></div>{/if}
         {#if view === 'overview'}<Overview {g} {go} open={show} />
         {:else if view === 'map' && map}<Canvas bind:this={mapC} picture={map} picked={pickedIn(map)} onpick={pick} {dim} readable={0.2} chain={false}>{#snippet node(c, far)}<NodeCard {c} {far} />{/snippet}</Canvas>
         {:else if view === 'flow' && flow}<div class="opts"><label>Starts with <select bind:value={flowOf}>{#if !g.commands.has(flowOf)}<option value={flowOf}>{g.items.get(flowOf)?.name}</option>{/if}{#each g.p.model.contexts as c (c.name)}<optgroup label={c.name}>{#each c.commands.filter(x => !x.internal) as x (x.name)}<option value="cmd:{c.name}.{x.name}">{x.name}</option>{/each}</optgroup>{/each}</select></label><label><input type="checkbox" bind:checked={data} />Data</label><label><input type="checkbox" bind:checked={checksOn} />Rules</label><label><input type="checkbox" bind:checked={reads} />What people see</label></div>
@@ -84,7 +86,6 @@
         {:else if view === 'trace' && trace}<div class="opts"><label>Follow <select bind:value={traceOf}>{#each fields as f (f.id)}<option value={f.id}>{f.t}</option>{/each}</select></label>{#if personal.length}<span class="quick">Personal data: {#each personal.slice(0, 5) as f (f.id)}<button class:on={traceOf === f.id} onclick={() => { traceOf = f.id; }}>{f.t}</button>{/each}</span>{/if}<span class="says">{sinks ? `${sinks} role${sinks > 1 ? 's' : ''} can read it in the end` : 'No list or view shows it'}</span></div>
             <Canvas picture={trace} picked={pickedCard && trace.cards.some(c => c.id === pickedCard) ? pickedCard : traceOf} onpick={pick} {dim} readable={0.6}>{#snippet node(c, far)}<NodeCard {c} {far} />{/snippet}</Canvas>
         {:else if view === 'play'}<Play {g} {go} bind:test />
-        {:else if view === 'live'}<Live {g} {go} />
         {:else if view === 'access'}<Access {g} {go} {sel} />
         {:else if view === 'changes'}{#if revision && map}<div class="changes"><ol class="revs">{#each g.p.history as h, i (h.rev)}<li><button class:on={rev === i} onclick={() => { rev = i; }}><b>{h.subject}</b><small>{h.date} · {h.rev}</small><span class="delta">{#each [['+', 'p', '+'], ['~', 't', '~'], ['-', 'm', '−']] as [k, c, t] (k)}{@const n = h.changes.filter(x => x.kind === k).length}{#if n}<i class={c}>{t}{n}</i>{/if}{/each}</span></button></li>{/each}</ol>
                 <div class="onmap"><Canvas picture={map} picked={null} onpick={pick} dim={c => !deltas.has(c.id)} readable={0.2}>{#snippet node(c, far)}<NodeCard {c} {far} badge={deltas.get(c.id)} />{/snippet}</Canvas>
@@ -92,5 +93,5 @@
         {:else if view === 'code'}<div class="codeview"><nav class="files">{#each g.p.files as f, i (f.path)}<button class:on={file === i} onclick={() => { file = i; sel = null; }}>{f.path}</button>{/each}</nav><Code {g} {file} {sel} lens go={id => { go(id); if (g!.p.at[id]) file = g!.p.at[id]![0]; }} /></div>{/if}
         {/key}{:else if !problem}<p class="empty">Reading the model…</p>{/if}
     </main>
-    {#if g && sel && g.items.has(sel)}<div class="right"><button class="x" onclick={() => { sel = null; }} aria-label="Close details">✕</button><Inspector {g} {sel} {go} {lang} open={show} /></div>{/if}
+    {#if view !== 'live' || !away.includes('picture')}{@render details()}{/if}
 </div>

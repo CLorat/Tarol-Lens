@@ -12,7 +12,7 @@ async function asked(l: Lens) { await returned(l); await l.run('IssueInvoice'); 
 
 test('ada rents, sam takes it back, the payment service collects', async ({ page, lens: l }) => {
     await page.setViewportSize({ width: 1600, height: 950 }); await page.goto(`${viewer}/#rentals-live`); await page.getByLabel('Speed').selectOption('4'); const cast = page.locator('.cast'), of = (n: string) => page.frameLocator(`iframe[title="The running product, ${n}"]`), bike = `V-${Math.random().toString(36).slice(2, 8)}`;
-    await expect(cast.getByRole('button')).toHaveText(['ada', 'ben', 'sam', 'mo', 'Payment service', 'Side by side', 'Reload', 'Play a test of the model']); await cast.getByRole('button', { name: 'sam' }).click(); await cast.getByRole('button', { name: 'Side by side' }).click();
+    await expect(cast.getByRole('button')).toHaveText(['ada', 'ben', 'sam', 'mo', 'Payment service', 'Side by side', 'Own window', 'Reload', 'Play a test of the model']); await cast.getByRole('button', { name: 'sam' }).click(); await cast.getByRole('button', { name: 'Side by side' }).click();
     // each stays who they are, side by side
     await expect(of('ada').locator('.who')).toHaveText('ada'); await expect(of('sam').locator('.who')).toHaveText('sam');
     await of('ada').getByRole('button', { name: 'Start rental', exact: true }).click(); const d = of('ada').getByRole('dialog'); await d.getByRole('textbox', { name: /^Bike/ }).fill(bike); await d.getByRole('button', { name: 'Start rental', exact: true }).click(); await l.recorded('Started'); await l.later(2);

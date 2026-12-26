@@ -11,6 +11,8 @@ import { join } from 'node:path';
 
 const pattern = /^(\d+\.\d+\.\d+)(?:-([0-9A-Za-z.-]+))?$/, registry = 'https://npm.pkg.github.com';
 const manifests = ['package.json', 'npm/package.json'], props = 'Directory.Build.props', readmes = ['npm/README.md', 'probe/Tarol.Lens/README.md'];
+/** The folders whose pages use tarol-svelte's packages, in lockstep too; `npm install` there writes the lockfile, once that version is out. */
+const pages = ['app', 'demo/rentals-ui'], ours = /("@clorat\/tarol-[a-z]+": ")([^"]+)/g;
 export function versionOf(tag) { const v = tag.replace(/^refs\/tags\//, '').replace(/^v/, ''); if (!pattern.test(v)) throw new Error(`not a release tag: ${tag}`); return v; }
 const baseOf = v => pattern.exec(v)[1];
 /** The version in the lines that say what to install. */
@@ -23,13 +25,14 @@ export function setVersion(root, version) {
     versionOf(version); const edit = (f, change) => writeFileSync(join(root, f), change(readFileSync(join(root, f), 'utf8')));
     for (const f of manifests) edit(f, t => t.replace(/("version": ")[^"]+/, `$1${version}`));
     edit('package-lock.json', t => { const j = JSON.parse(t); j.version = j.packages[''].version = version; return JSON.stringify(j, null, 2) + '\n'; });
-    edit(props, t => t.replace(/(<TarolVersion>)[^<]+/, `$1${version}`)); for (const f of readmes) edit(f, t => t.replace(installs, `$1${version}`));
+    edit(props, t => t.replace(/(<TarolVersion>)[^<]+/, `$1${version}`)); for (const f of readmes) edit(f, t => t.replace(installs, `$1${version}`)); for (const f of pages) edit(`${f}/package.json`, t => t.replace(ours, `$1${version}`));
 }
 export function problems(root, version, { dryRun = false } = {}) {
     const found = [], text = f => readFileSync(join(root, f), 'utf8'), pkg = JSON.parse(text('npm/package.json'));
     for (const f of [...manifests, 'package-lock.json']) { const v = JSON.parse(text(f)).version; if (v !== version) found.push(`${f}: version ${v}, the release is ${version}`); }
     const tarol = /<TarolVersion>([^<]*)</.exec(text(props))?.[1]; if (tarol !== version) found.push(`${props}: TarolVersion ${tarol}, the release is ${version}`);
     for (const f of readmes) for (const [, , v] of text(f).matchAll(installs)) if (v !== version) found.push(`${f}: tells to install ${v}, the release is ${version}`);
+    for (const f of pages) for (const l of ['package.json', 'package-lock.json']) { const old = new Set([...text(`${f}/${l}`).matchAll(ours)].map(m => m[2]).filter(v => v !== version)); if (old.size) found.push(`${f}/${l}: uses tarol-svelte ${[...old].join(', ')}, the release is ${version}${l === 'package.json' ? '' : ' (npm install there)'}`); }
     if (pkg.publishConfig?.registry !== registry) found.push(`npm/package.json: publishConfig.registry must be ${registry}`);
     if (pkg.dependencies || pkg.scripts) found.push('npm/package.json: has dependencies or scripts');
     const built = 'npm/dist/tarol-lens.js'; if (!existsSync(join(root, built))) found.push(`${built}: missing (eng/build.sh)`);
