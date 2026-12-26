@@ -1,6 +1,6 @@
 # Tarol.Lens
 
-The part of [Tarol Lens](https://github.com/CLorat/tarol-lens) that runs inside a [Tarol](https://github.com/CLorat/Tarol-Net) host.
+The part of [Tarol Lens](https://github.com/CLorat/Tarol-Lens) that runs inside a [Tarol](https://github.com/CLorat/Tarol-Net) host.
 With it the lens shows what the product does beside its model, holds its time, workers and lists, and plays the model's tests on it.
 
 **Usually you don't need this package.** The command `tarol-lens` (npm: `@clorat/tarol-lens`) starts the host and brings the same

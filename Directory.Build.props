@@ -24,8 +24,8 @@
     <Company>Christoph Lorat</Company>
     <Product>Tarol Lens</Product>
     <Copyright>Copyright © 2026 Christoph Lorat</Copyright>
-    <PackageProjectUrl>https://github.com/CLorat/tarol-lens</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/CLorat/tarol-lens</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/CLorat/Tarol-Lens</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/CLorat/Tarol-Lens</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>

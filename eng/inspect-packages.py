@@ -40,6 +40,12 @@ if f"/releases/tag/v{version}</releaseNotes>" not in spec:
 if f'<dependency id="Tarol" version="{version}"' not in spec:
     errors.append(f"Tarol.Lens: does not depend on Tarol {version}")
 package = json.loads(npm["package.json"])
+# npm compares it with the repository that publishes, capitals included, when a package comes without a token (docs/release.md)
+repository = "https://github.com/CLorat/Tarol-Lens"
+if f'<repository type="git" url="{repository}"' not in spec:
+    errors.append(f"Tarol.Lens: the nuspec's repository is not {repository}")
+if package["repository"]["url"] != f"git+{repository}.git":
+    errors.append(f"@clorat/tarol-lens: the repository is {package['repository']['url']}, not git+{repository}.git")
 if package["version"] != version or package["license"] != "AGPL-3.0-only" or "dependencies" in package or "scripts" in package:
     errors.append("@clorat/tarol-lens: version, licence, dependencies or scripts are not as they should be")
 dll = [hashlib.sha256(f[n]).hexdigest() for f, n in ((nu, "lib/net11.0/Tarol.Lens.dll"), (npm, "dist/probe/Tarol.Lens.dll"))]
