@@ -22,8 +22,9 @@ those bytes. A run that stopped half-way can be started again: what is on a feed
 ## Once, by the owner
 
 * **Settings → Environments → `release`**, with the owner as reviewer.
-* **nuget.org:** a Trusted Publishing policy for the repository `tarol-lens`, workflow `release.yml`, environment `release`; then the variable
-  `NUGET_USER` with the nuget.org user name.
+* **nuget.org:** a Trusted Publishing policy for the repository `tarol-lens`, workflow `release.yml`, environment `release`, new packages
+  allowed, glob `Tarol.Lens`; then the repository variable `NUGET_USER` with the nuget.org user name (a variable of the environment is not seen by
+  the job's condition).
 * **npmjs.org** takes a trusted publisher only for a package that exists. So: release to GitHub Packages, put a short-lived token as
   `NPM_TOKEN` into the environment `release`, start **First npm upload** with the version, add the trusted publisher on npmjs.com (repository
   `tarol-lens`, workflow `release.yml`, environment `release`), set the variable `NPM_PUBLIC` to `true`, and delete the secret, the token and
