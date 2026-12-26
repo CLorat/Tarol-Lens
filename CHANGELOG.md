@@ -15,6 +15,7 @@ A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs 
 - How the model changed in git is read when somebody opens *Changes*, no longer before the product starts: every version has to be loaded and
   checked, which took a large model with a long past minutes. A process of its own does it, and shows each version as soon as it is read.
 - Stopped while the product still starts, `tarol-lens live` ends the product too. It went on alone until now.
+- The open view's name stays readable while the mouse is on it.
 - `tarol-lens show` says which errors a model has without a stack trace.
 
 ### In 0.8.0-beta.11: windows of their own, and dividers
