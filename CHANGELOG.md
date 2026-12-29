@@ -10,6 +10,10 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
 A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs at least that one, whose reaction worker leaves out what is slow.
 
+### In 0.8.0-beta.14: a lockstep release
+
+The same lens as `0.8.0-beta.13`, built with Tarol `0.8.0-beta.14`.
+
 ### In 0.8.0-beta.13: commands that ask for a fresh sign-in
 
 - Reads models of Tarol-Language `0.8.0-beta.13`: a command with `signIn within 5 min …` says so in the picture.

@@ -4,7 +4,7 @@ See a running [Tarol](https://github.com/CLorat/Tarol-Net) product beside its mo
 tests on it.
 
 ```bash
-npm install --save-dev --save-exact @clorat/tarol-lens@0.8.0-beta.13
+npm install --save-dev --save-exact @clorat/tarol-lens@0.8.0-beta.14
 npm pkg set scripts.lens=tarol-lens
 npm run lens -- test .      # plays the model's tests on the running product; exit code 1 when one fails
 npm run lens -- live .      # the product and its model side by side: http://lens.localhost:4800
