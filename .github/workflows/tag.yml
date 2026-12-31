@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version without the v, the same as Tarol (lockstep), e.g. 0.8.0-beta.14'
+        description: 'Version without the v, the same as Tarol (lockstep), e.g. 0.8.0-beta.15'
         required: true
         type: string
 
