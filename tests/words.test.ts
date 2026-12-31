@@ -21,3 +21,23 @@ test('a command says how fresh the sign-in has to be', async () => {
     assert.deepEqual(await said('signIn within 5 min with secondFactor'), ['Whoever uses it signed in at most 5 min ago, with a second factor.']);
     assert.deepEqual(await said('signIn within 5 min with hwk, mfa'), ['Whoever uses it signed in at most 5 min ago, with hwk or mfa.']);
 });
+test('a command says what its form says, a list what it searches and hides, an event what it was called', async () => {
+    const r = await loadTexts([{ path: 'lists.tarol', text: `
+context Lists
+aggregate Checklist { key: String  name: String  event Introduced { key: String  name: String
+    upcast from Named 1 { rename title to name }
+    upcast from Named 2 { name <- event.key }
+    -> Draft }  states Draft initial }
+command AddChecklist creates Checklist { key: String  name: String  help en "A checklist has a key of its own."
+  guard free: not isRole(input.key) raises KeyIsRole at key
+  emits Introduced { key <- input.key  name <- input.name } }
+error KeyIsRole invalid en "This is the key of a role."
+list Checklists of Checklist { columns name, key hidden  search name, key }
+role Admin { can execute AddChecklist  can read Checklist }` }]);
+    assert.deepEqual(r.diagnostics.filter(d => d.severity === 'error').map(d => d.message), []);
+    const g = new Graph({ model: r.model } as Project), all = (id: string) => words(g, id, 'en').join(' ');
+    assert.match(all('cmd:Lists.AddChecklist'), /Its form says: “A checklist has a key of its own\.”/);
+    assert.match(all('cmd:Lists.AddChecklist'), /Refused unless not key is a role of the model/);
+    assert.match(all('list:Lists.Checklists'), /A text in name or key finds a row\. Carries key, which the page’s list doesn’t show\./);
+    assert.match(all('evt:Lists.Checklist.Introduced'), /It was called Named before, and what was stored as that is read as this one\./);
+});

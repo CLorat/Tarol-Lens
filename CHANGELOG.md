@@ -5,15 +5,21 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 
 ## [Unreleased]
 
-### Changed
-
-- From the next release on, npmjs.org names a beta `latest`, so `npm install` without a version gets the newest one; it gets `0.8.0-beta.12` until
-  then. `0.8.0-beta.15` is there under its version and under `next`.
-
 ## [0.8.0]
 
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
 A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs at least that one, whose reaction worker leaves out what is slow.
+
+### In 0.8.0-beta.16: the new words of the language
+
+Built with Tarol `0.8.0-beta.16`.
+
+- Reads and plays models of Tarol-Language `0.8.0-beta.16`: `isRole(…)` in a guard, an event that reads what an older event of another name stored,
+  and fields that are copied or get an enum's member. A model with `isRole` stopped the lens. How an event reads that is written in C# is said, not
+  guessed.
+- The inspector says what a command's form says, which columns of a list are searched, which one the page's list doesn't show, and what an event was
+  called before.
+- On npmjs.org a beta is now `latest`, so `npm install` without a version gets the newest one; it got `0.8.0-beta.12` until now.
 
 ### In 0.8.0-beta.15: a lockstep release
 

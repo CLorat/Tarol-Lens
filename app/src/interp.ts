@@ -2,6 +2,7 @@
 // lists with their rollups, findings and the model's own tests, read from the IR. A prototype: what is written in C#
 // (rules "implemented in code", loads, does) has no body here and stops the step, unless a stand-in is given.
 import { nameFor } from './model';
+import { nextUpcast, storedEvent } from '../../../Tarol-Language/packages/language/src/ir.js';
 import type { AggregateIR, CommandIR, ContextIR, EntityIR, ErrorRef, EventIR, ExprIR, ForEachIR, ListIR, LiteralIR, ModelIR, RollupIR, RoleIR, TestIR, TypeIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 
 export class Time { constructor(readonly ms: number) {} toString() { return new Date(this.ms).toISOString().slice(0, 16).replace('T', ' '); } }
@@ -203,6 +204,8 @@ export class World {
             }
         }
         const rule = s.ctx.rules.find(r => r.name === fn);
+        // the claims of the model's roles, in every context, unless the model has a rule of that name
+        if (!rule && fn === 'isRole') { const key = this.eval(args[0]!, s); return this.model.contexts.some(c => c.roles.some(r => r.claim === key)); }
         if (!rule) throw new Error(`no rule ${fn}`);
         const values = args.map(a => this.eval(a, s));
         if (rule.formula) return this.eval(rule.formula, { ctx: s.ctx, names: new Map(rule.params.map((p, i) => [p.name, values[i]!])), now: s.now, user: s.user });
@@ -530,10 +533,19 @@ export class World {
                     break;
                 }
                 case 'upcast': {
-                    const a = c.aggregates.find(x => x.name === s.aggregate)!, ev = (s.entity ? a.entities.find(e => e.name === s.entity)!.events : a.events).find(e => e.name === s.event)!;
+                    const found = storedEvent(c, s.aggregate, s.event, s.entity); if ('error' in found) throw new Error(found.error);
                     stored = Object.fromEntries(s.values.map(v => [v.field, value(v)]));
-                    for (let n = s.from; n < ev.version; n++) for (const st of ev.upcasts.find(u => u.from === n)?.steps ?? [])
-                        if (st.kind === 'set') stored[st.field] = literal(st.value); else if (st.kind === 'empty') stored[st.field] = []; else { stored[st.to] = stored[st.from] ?? null; delete stored[st.from]; }
+                    for (let u = found.event.upcasts.find(x => x.event === found.old && x.from === s.from); u; u = nextUpcast(found.event, u)) {
+                        if (u.code) throw new NeedsCode(`how ${s.event} ${u.from} reads is written in C#`);
+                        const was = { ...stored }; // a copy takes the value as it was before the block
+                        for (const st of u.steps) switch (st.kind) {
+                            case 'set': stored[st.field] = literal(st.value); break;
+                            case 'empty': stored[st.field] = []; break;
+                            case 'copy': stored[st.field] = was[st.from] ?? null; break;
+                            case 'member': stored[st.field] = st.member; break;
+                            case 'rename': stored[st.to] = stored[st.from] ?? null; delete stored[st.from]; break;
+                        }
+                    }
                     break;
                 }
                 case 'reads': for (const v of s.values) if (!same(stored[v.field], value(v))) return fail(`reads ${v.field} as ${stored[v.field]}`); break;

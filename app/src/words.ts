@@ -12,7 +12,7 @@ export function say(e: ExprIR): string {
         case 'path': return e.head === 'currentUser' ? 'the person doing it' : e.head === 'this' ? 'this one' : e.head === 'now' ? 'now' : spaced([...(e.head === 'input' || e.head === 'event' ? [] : [e.head]), ...e.segments].join('’s '));
         case 'stateIn': return `it is ${and(e.states, 'or')}`;
         case 'across': return `any of ${e.list} where ${say(e.where)}`;
-        case 'call': return e.args[1]?.kind === 'lambda' ? `${e.fn} of ${say(e.args[0]!)} where ${say(e.args[1].body)}` : `${spaced(e.fn)}(${e.args.map(say).join(', ')})`;
+        case 'call': return e.fn === 'isRole' ? `${say(e.args[0]!)} is a role of the model` : e.args[1]?.kind === 'lambda' ? `${e.fn} of ${say(e.args[0]!)} where ${say(e.args[1].body)}` : `${spaced(e.fn)}(${e.args.map(say).join(', ')})`;
         case 'if': return `${say(e.then)} if ${say(e.condition)}, else ${say(e.else)}`;
         default: return exprText(e);
     }
@@ -29,6 +29,7 @@ export function words(g: Graph, id: string, lang: string): string[] {
         if (who.length) out.push(`${and(who.map(w => N(w.role) + (w.when ? ' (own only)' : '')), 'or')} may ${x.kind === 'create' ? 'use it to create a new' : x.kind === 'orStart' ? 'use it on the' : 'use it on a'} ${L(agg)}.`);
         else if (!x.internal && !x.reactsTo && !x.schedule) out.push('No role may use it.');
         if (x.signIn) out.push(`Whoever uses it signed in at most ${spanText(x.signIn.maxAgeMs)} ago${x.signIn.factors.length ? `, with ${and(x.signIn.factors, 'or')}` : x.signIn.secondFactor ? ', with a second factor' : ''}.`);
+        const help = x.help[lang] ?? x.help['en']; if (help) out.push(`Its form says: “${help}”`);
         if (x.transitions) out.push(`Only while it is ${and(x.transitions.from, 'or')}.`);
         for (const s of x.skips) out.push(`Does nothing if ${say(s)}.`);
         for (const q of x.guards) { const err = c.errors.find(e => e.name === q.error.name && e.aggregate === q.error.aggregate); out.push(`${q.condition ? `Refused unless ${say(q.condition)}` : 'Checked by C# code'}: “${err?.labels[lang] ?? err?.labels['en'] ?? q.error.name}”`); }
@@ -40,6 +41,7 @@ export function words(g: Graph, id: string, lang: string): string[] {
         if (ev.e.to) out.push(`Moves it to ${ev.e.to}.`);
         if (then.length) out.push(`Then ${and(then.map(N))} run${then.length === 1 ? 's' : ''} by itself.`);
         if (ev.e.version > 1) out.push(`Its shape changed: this is version ${ev.e.version}, and older ones are read as this one.`);
+        const old = [...new Set(ev.e.upcasts.flatMap(u => u.event ?? []))]; if (old.length) out.push(`It was called ${and(old)} before, and what was stored as that is read as this one.`);
     } else if (ag) {
         const { c, a } = ag;
         out.push(`Has ${a.fields.length} fields${a.states.length ? `, and is always one of: ${and(a.states.map(s => s.labels[lang] ?? s.name), 'or')}` : ''}.`);
@@ -53,6 +55,8 @@ export function words(g: Graph, id: string, lang: string): string[] {
         out.push(`${li ? 'Shows many' : 'Shows one'} ${L(of)}${li?.l.forCaller ? ', only the caller’s own' : ''}.`);
         out.push(r.length ? `${and(r.map(w => N(w.role) + (w.when ? ' (own only)' : '')))} can read it.` : 'No role reads it.');
         if (s.length) out.push(`On the screen${s.length > 1 ? 's' : ''} ${and(s.map(x => L(x)))}.`);
+        if (li?.l.search.length) out.push(`A text in ${and(li.l.search.map(spaced), 'or')} finds a row.`);
+        const hidden = li?.l.columns.filter(k => k.hidden) ?? []; if (hidden.length) out.push(`Carries ${and(hidden.map(k => spaced(k.name)))}, which the page’s list doesn’t show.`);
         for (const k of li?.l.columns ?? []) if (k.rollup) out.push(`${spaced(k.name).replace(/^./, y => y.toUpperCase())}: ${k.rollup.kind === 'collect' ? 'gathers' : k.rollup.kind + ' over'} ${N(g.listId(k.rollup.list, c))}${k.rollup.where ? ` where ${say(k.rollup.where)}` : ''}.`);
     } else if (id.startsWith('role:')) {
         const run = [...g.commands.keys()].filter(k => g.runners(k).some(r => r.role === id));

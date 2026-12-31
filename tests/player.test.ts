@@ -24,7 +24,7 @@ const changed = async (more: { path: string; text: string }[], change = (t: stri
 
 test('every test of the example passes or says why it can’t play', async () => {
     const r = await play(model, []); assert.deepEqual(r.filter(x => x.outcome === 'failed'), []);
-    assert.deepEqual(r.filter(x => x.outcome === 'unplayable').map(x => x.test).sort(), ['AccessoryLoansCountTheirRidesOpenInvoices', 'OverdueAfterADay', 'OverdueStoredWithItsTimeAsAt', 'OverdueStoredWithoutAFee']); assert.equal(r.length, 43);
+    assert.deepEqual(r.filter(x => x.outcome === 'unplayable').map(x => x.test).sort(), ['AccessoryLoansCountTheirRidesOpenInvoices', 'DamageStoredAsNoted', 'DutyStoredAsNamed', 'DutyStoredWithoutASign', 'OverdueAfterADay', 'OverdueStoredWithItsTimeAsAt', 'OverdueStoredWithoutAFee']); assert.equal(r.length, 48);
 });
 test('a wrong expectation fails, and says what the product did', async () => {
     const wrong = await changed([{ path: 'wrong.tarol', text: readFileSync(`${root}/tests/wrong.tarol`, 'utf8') }]);
@@ -76,5 +76,7 @@ test('the probe stays out of a host in production, and away from another machine
 });
 test('the browser’s own play of the tests notices a broken rule', async () => {
     const failed = (m: ModelIR) => m.contexts.flatMap(c => c.tests.filter(t => { const r = new World(m, standIns).test(c.name, t); return !r.ok && !r.code; }).map(t => t.name)); assert.deepEqual(failed(model), []);
-    for (const [from, to] of [[/startedAt \+ 1 d/, 'startedAt + 9 d'], [/fee <- 50/, 'fee <- 51'], [/transitions Active, Overdue -> Returned/, 'transitions Overdue -> Returned']] as const) assert.notDeepEqual(failed(await changed([], t => t.replace(from, to))), [], `${from}`);
+    const code = model.contexts.flatMap(c => c.tests.map(t => ({ t, r: new World(model, standIns).test(c.name, t) }))).find(x => x.t.name === 'DutyStoredAsNamed')!.r; assert.equal(code.code, true); assert.match(code.why!, /how Named 1 reads is written in C#/);
+    for (const [from, to] of [[/startedAt \+ 1 d/, 'startedAt + 9 d'], [/fee <- 50/, 'fee <- 51'], [/transitions Active, Overdue -> Returned/, 'transitions Overdue -> Returned'],
+        [/not isRole\(input/, 'isRole(input'], [/sign <- event.badge/, 'sign <- event.name'], [/kind <- Other  description <- event.words/, 'kind <- Brakes  description <- event.words'], [/description <- event.words/, 'description <- ""']] as const) assert.notDeepEqual(failed(await changed([], t => t.replace(from, to))), [], `${from}`);
 });
