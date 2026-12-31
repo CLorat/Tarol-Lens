@@ -236,15 +236,19 @@ jobs:
       - name: npm
         run: npm install --global --ignore-scripts npm@11.21.3
 
-      # the flag wins over publishConfig.registry in the package, which names GitHub Packages
+      # `latest` is what an install without a version gets. While the package has had only pre-releases, the newest one is `latest`; after its
+      # first stable version, a pre-release gets `next`. The registry flag wins over publishConfig.registry, which names GitHub Packages
       - name: Publish to npmjs.org
         env:
           VERSION: ${{ needs.pack.outputs.version }}
-          TAG: ${{ needs.pack.outputs.prerelease == 'true' && 'next' || 'latest' }}
+          PRERELEASE: ${{ needs.pack.outputs.prerelease }}
           REGISTRY: https://registry.npmjs.org
         run: |
           if npm view "@clorat/tarol-lens@$VERSION" version "--@clorat:registry=$REGISTRY" > /dev/null 2>&1; then echo "@clorat/tarol-lens@$VERSION is published already"; exit 0; fi
-          npm publish release/packages/*.tgz --access public --tag "$TAG" "--@clorat:registry=$REGISTRY"
+          latest=$(npm view @clorat/tarol-lens dist-tags.latest "--@clorat:registry=$REGISTRY" || true)
+          tag=latest
+          if [ "$PRERELEASE" = true ] && [[ "$latest" != *-* ]]; then tag=next; fi
+          npm publish release/packages/*.tgz --access public --tag "$tag" "--@clorat:registry=$REGISTRY"
 
   # install what was just published, as an application does
   consumer:
