@@ -5,6 +5,11 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 
 ## [Unreleased]
 
+### Changed
+
+- From the next release on, npmjs.org names a beta `latest`, so `npm install` without a version gets the newest one; it gets `0.8.0-beta.12` until
+  then. `0.8.0-beta.15` is there under its version and under `next`.
+
 ## [0.8.0]
 
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
