@@ -36,7 +36,7 @@ export function agrees(got: unknown, want: unknown): boolean {
     // a value object with one member is written as the member
     return typeof got === 'number' && typeof want === 'string' && String(got) === want;
 }
-const show = (v: unknown) => v === null || v === undefined ? 'nothing' : typeof v === 'string' ? v : isText(v) ? `“${plainOf(v)}”` : JSON.stringify(v);
+export const show = (v: unknown) => v === null || v === undefined ? 'nothing' : typeof v === 'string' ? v : isText(v) ? `“${plainOf(v)}”` : JSON.stringify(v);
 /** A test gives a formatted text as its words: one paragraph, with an id nobody knows, as the .NET test makes it. */
 const asText = (v: unknown) => typeof v === 'string' ? ofParagraphs([v], undefined, () => randomBytes(4).toString('hex')) : v ?? null;
 
