@@ -10,6 +10,23 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
 A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs at least that one, whose reaction worker leaves out what is slow.
 
+### In 0.8.0-beta.18: plans and places
+
+Built with Tarol `0.8.0-beta.18`.
+
+- Reads and plays models with `PlanSheets` and `PlaceOnPlan`, lists and entries on a plan, commands on a row, and the filters `placeOf` and `placeSheet`.
+- A plan is shown as its sheets, a place as where it is (*on “Ground floor”, 25 % from the left, 50 % from the top*), on the timeline, in the picture and in
+  *Play*. In *Play* a plan has a line for each sheet, and a place is pointed at; *As if …* offers the plans that were recorded, and *on no plan*.
+- What a plan and a place must keep to is checked as the product does. Whether an uploaded picture is there, and how large it is, only the product says; the
+  lens says that and doesn't count it as agreed.
+- The inspector says how many sheets a plan may have, whose plans a place may be on, which commands place, move and take off, and that the pictures are kept.
+- A command about one row of an entity (a dent of a bike) is compared row by row, and an event of a row that was there is told from that of another one.
+- Recorded tests: a plan, a place and the row a command is about can't be given in a test yet. Such a step is a comment, and the rest goes on.
+- Recorded browser tests: a click on a plan is a click at the same spot, keys are pressed again, and dragging is said. A section that somebody opened
+  (*Not placed yet*) is found again; the recorded step could not run.
+- *Changes* shows when a plan, a place or a text may hold something else, and the fields of entities; such a version was left out as if nothing had changed.
+- *Play* offers every command somebody may run: after the ninth they were left out without a word.
+
 ### In 0.8.0-beta.17: formatted texts, and who did what at the same moment
 
 Built with Tarol `0.8.0-beta.17`.

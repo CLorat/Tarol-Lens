@@ -40,7 +40,7 @@ tarol = (database is null ? tarol.UseInMemoryReadModels() : tarol.UseNpgsqlReadM
     .AddSearch(s => s.AddRentals())
     .UseInMemorySearch()
     .AddFiles();
-// a repair guide's pictures are kept in the commit of the event that shows them, so they lie where the events do
+// the pictures of a repair guide and of a plan are kept in the commit of the event that shows them, so they lie where the events do
 tarol = (database is null ? tarol.UseInMemoryBlobStore() : tarol.UseNpgsqlBlobStore()).AddScopedFiles();
 // the lists of the model, projected in this process (one host for writes and reads)
 tarol.AddProjections(p => p.AddModules());
@@ -66,6 +66,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapModules();
 app.MapRepairGuidePictures();
+app.MapPlanPictures();
 app.MapTarolFindings();
 app.MapTarolSearch();
 if (app.Environment.IsDevelopment())
