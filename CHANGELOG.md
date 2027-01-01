@@ -5,6 +5,22 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 
 ## [Unreleased]
 
+Built with Tarol `0.8.0-beta.17`.
+
+- Reads and plays models with `FormattedText`, `mark(…)` and `reads … at` a stored field. A model with `mark` stopped the lens.
+- A formatted text is shown as its words, on the timeline, in the picture and in *Play*. In *Play* and *As if …* it is written line by line, a paragraph
+  each, and `startedFrom` is filled with the mark of the text that is there.
+- What plain paragraphs must keep to (length, hidden characters) is checked as the product does. Whether a new heading, list, link or picture is allowed
+  only the product says; the lens says that, with the reason, and doesn't count it as agreed.
+- `tarol-lens test` gives a text as its words, as the generated .NET tests do.
+- A refusal says which input and which part of a text it is about (*refused: Text.NotAllowed in text, at “Too deep”*).
+- The inspector says what a text may hold, what of it is looked up in C# (`KnownTargets`), what a command reads through its aggregate, and that its
+  pictures are kept.
+- Recorded tests: what was typed into an editor of formatted text is there as words. A chosen file is a comment now; it was a step that could not run. What a
+  test can't name (the mark of a stored text, looks) is a comment too.
+- Two changes at the same moment keep their own events. They could be swapped, which showed as a difference between product and model. On PostgreSQL a
+  change could also be shown before its events were readable, and looked as if it had recorded nothing.
+
 ## [0.8.0]
 
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).

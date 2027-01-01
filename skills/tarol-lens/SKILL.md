@@ -88,13 +88,15 @@ FAIL ReturnPricesTheRide, 24 ms
 * A command only a reaction runs is played by letting the waiting reaction go. When none waits, the test isn't playable.
 * A list is read after it has caught up.
 
+* A formatted text (`FormattedText`) is its words: one paragraph. `startedFrom <- "81643a8cb1b8d458"` is the mark of the empty text; the mark of any other
+  one can't be named, so write over a stored text only in a test that expects the refusal. Headings, lists and pictures are for a browser test.
 * `from OtherTest` plays that test's steps first; `then emits Issued { … } -> bill` names the invoice for the steps after it.
 
 ## From a mistake to a test
 
 In `live`: do it by hand, open *Model test*, change what is wrong to what should have happened, *Save in the model*, *Play it*. It fails until the
 product is mended. The file is `scenarios/<name>.tarol` in the model's folder; run `tarol generate` after it, and commit both. A comment `// Here …`
-marks what the language can't say. After a test played, a recording starts `from` it.
+marks what the language can't say, and what a formatted text had besides its words. After a test played, a recording starts `from` it.
 
 ## Windows in `live`
 
@@ -112,9 +114,10 @@ part back. The lens' first window stays open. A person's window is the product's
 | `The product has no webhook “payments”` | the host maps none for that sender: `[Webhook("payments", …)]` and `MapChanges()` or `MapModules()` |
 | `nobody could read … 403` | the model's roles don't allow anybody of the test to read it |
 | *n changes not compared* in `live` | not a difference: it was there before the page was opened, or C# decides it. A test compares everything |
+| *not compared*: `whether the text may hold this heading is checked by the product` | no difference: the model's side checks plain paragraphs only |
 | everybody on the stage is the same person | `page.as` is set, and the page doesn't read it: leave it out |
 | `The browser opened no window. …` | allow pop-ups for `lens.localhost` |
-| a test fails here and passes in .NET | what only the host has: sign-in, a policy, a reaction, a list, JSON. Watch it with `live` |
+| a test fails here and passes in .NET | what only the host has: sign-in, a policy, a reaction, a list, JSON, `KnownTargets`. Watch it with `live` |
 
 ## The NuGet package Tarol.Lens
 

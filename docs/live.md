@@ -152,7 +152,7 @@ running product**, and the Live view lets you watch it. No line of the model or 
 **"Not playable" is an answer of its own**, with the reason; it is neither failed nor left out. Of the 38: 21 store an event as an older version
 wrote it, and 17 run a command that only the product's own code or a timer runs, at a moment when it doesn't.
 
-**It notices.** `tests/wrong.tarol` has a wrong expectation of each kind, twelve in all, and each fails with what the product did:
+**It notices.** `tests/wrong.tarol` has a wrong expectation of each kind, fifteen in all, and each fails with what the product did:
 `Returned.amountDue is 6, the test expects 7`. **[verified]**
 
 **On PostgreSQL** the example gives the same result, also with three hosts on one server at once (`eng/test-postgres.sh`, 11 s each).
@@ -167,6 +167,28 @@ wrote it, and 17 run a command that only the product's own code or a timer runs,
 **What it showed.** `SeenNotesKeptWhileInvoiceOpen` failed on the first run. Its rule asks a list whether an invoice is open, and the list hadn't heard of
 the invoice yet: a person who is quick enough can clear the notes too early. The language says so (a list lags its commits), but no test showed it.
 The player waits for the list now, because the test means the rule and not the race.
+
+## Formatted texts
+
+A `FormattedText` is stored as JSON, with headings, lists, pictures and links. **[verified]** by `tests/texts.test.ts` and `tests/texts.spec.ts`, in memory and
+on PostgreSQL:
+
+* **Reading.** The timeline, the cards, the inspector and *Play* show its words: `1. Take the wheel off.`, `[picture: the wheel]`, `[guide]` for a link.
+* **Writing.** *Play* and *As if …* have a field where each line is a paragraph. A paragraph nobody touched keeps its id, so the product sees the same text.
+  Headings, lists and pictures are written in the product's own page, not here. Writing in *As if …* replaces the looks, and the field says so.
+* **`mark(text)`** is made as the product makes it. The field for it is filled with the mark of the stored text, as a page does it.
+* **What a text may hold** is asked of plain paragraphs: how long it is, characters nobody sees, a part that stands there twice; what was there before may
+  stay. Whether a new heading, list, link or picture may stand there isn't guessed: in `live` such a refusal is among *not compared*, with the reason. The same goes for a command with `rules in code`. What a text leads to is looked up by `KnownTargets`, which is C#: the inspector lists it.
+* **What the product recorded it has checked**, so its texts are taken as they are, and everything else of the change is compared.
+* **In a test** a text is words, one paragraph (the .NET tests do the same). A recorded test says in a comment where the text had more than that. The mark
+  of a text that was there can't be named in a test, because each run makes new ids: such a step becomes a comment.
+  `81643a8cb1b8d458` is the mark of the empty text and always the same.
+* **An editor in the product's page** says no `change`, as a field does. What was typed is noted when somebody leaves it, or sends it from within. A recorded
+  browser test types the words into it and says so; a chosen file is a comment, because the lens doesn't keep files.
+
+The probe leaves the store of pictures alone. An upload is seen by its uploader only, until an event keeps it in its own commit; a picture that
+belongs to another text is refused, and with it the whole change. A command with a text takes its long request, every other one 64 KB. The host deletes uploads
+that nothing kept after a week of **its** clock: who moves it on by eight days loses them at the next look, once an hour. **[by reading]**
 
 ## Tests from what happened
 
@@ -228,7 +250,7 @@ The probe reads around these gaps; a tool people rely on should not.
 | Where | What | Now |
 |---|---|---|
 | Tarol-Net | the change's activity names its error code, stream and correlation id | the code comes from the answer in the browser; a refused reaction has none |
-| Tarol-Net | a change says which events it recorded | matched by order: two changes at the same moment can swap their events |
+| Tarol-Net | a change says which events it recorded | the probe notes at the commit which activity it belongs to; where it can't, they are matched by order |
 | Tarol-Net | a projection's activity links to the events it read | put after the last event before it |
 | Tarol-Net | a way to attach that also works in Native AOT | `Tarol.Lens` is a startup hook, and Native AOT has none |
 | Tarol-Net | sign somebody in for development, on every host the same way | the probe wraps the authentication and the rules for actor and tenant |
@@ -239,6 +261,8 @@ The probe reads around these gaps; a tool people rely on should not.
 | Tarol-Net | hold and step reactions, jobs, incoming messages and lists; list what waits | the probe wraps the outbox and the feed; jobs and incoming messages run by themselves, and the lens says so |
 | Tarol-Net | which more interfaces a store's outbox and feed have to be (`IDeadLetterSource`, `IDataProtectionStore`) | found by reading and passed on by hand: a wrapper without them would turn off audited dead letters and the lists' quarantine without a word |
 | Tarol-Language | seconds in a test's `at` | minutes |
+| Tarol-Language | name the mark of a stored text in a test (`startedFrom <- mark(guide.text)`) | a comment in the recorded test |
+| Tarol-Language | a formatted text in a test, with more than one paragraph | its words as one paragraph, and a comment |
 | Tarol-Language | say what a system outside does | a comment in the recorded test; proposed in [language.md](language.md) |
 | Tarol-Net | an event delivered to its reactions again, in `ReactionTest` | a comment in the recorded test: a generated reaction ignores the second delivery, so only one written by hand can fail |
 
@@ -259,7 +283,8 @@ The probe reads around these gaps; a tool people rely on should not.
 * A model without `person` gives its tests' people the roles they need, so those tests don't check access.
 * Tests play one after another, because they share the host's one clock.
 * A product without tenants (`tenancy global`) can't play them: they would see each other's data.
-* A photo as an input can't be played: a test of the model has no file.
+* A photo as an input can't be played: a test of the model has no file. Nor can a text with a picture: its upload is an endpoint of the host's own.
+* A request that didn't come from a person on the stage (a script, another program) has no values the lens could compare: it calls them a difference.
 * On PostgreSQL what a test did stays in the database, in its tenant, and its timers stay in the outbox: without the lens, the product's workers
   would run them. Give the tests a database of their own, through the environment (`ConnectionStrings__…`): `tarol-lens.json` is no place
   for a password.
