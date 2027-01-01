@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { after, before, test } from 'node:test';
-import { attached, freePort, Running } from '../server/product.ts';
+import { attached, Running } from '../server/product.ts';
 import { Stage } from '../server/stage.ts';
+import { freePair } from './ports.ts';
 
 const root = process.cwd(), tenant = '0193f5a0-0000-7000-8000-000000000001', hosts: Running[] = [], stages: Stage[] = [];
 /** The example, which takes every request for desk, a mechanic; its own page is not needed, so the host stands in for it. */
 async function started(signsIn: boolean, more: Record<string, string> = {}): Promise<Stage> {
-    const url = `http://127.0.0.1:${await freePort()}`, port = await freePort(), stage = new Stage({ port, pages: '', agent: '', page: new URL(url), signsIn }); stages.push(stage); await stage.listen();
+    const url = `http://127.0.0.1:${await freePair()}`, port = await freePair(), stage = new Stage({ port, pages: '', agent: '', page: new URL(url), signsIn }); stages.push(stage); await stage.listen();
     const host = new Running('host', 'dotnet demo/Rentals.Live/bin/Debug/net11.0/Rentals.Live.dll --Logging:LogLevel:Default=Warning', root, { ...attached(`${root}/npm/dist/probe/Tarol.Lens.dll`, `http://127.0.0.1:${stage.port}`), ASPNETCORE_URLS: url, DevSignIn__Everybody: 'desk:mechanic', ...more }, false); hosts.push(host);
     await Promise.race([stage.ready(), host.ended.then(() => { throw new Error(host.tail.join('\n')); })]); stage.seat([{ name: 'ada', host: 'ada', roles: ['rider'] }, { name: 'mo', host: 'mo', roles: ['mechanic'] }]); return stage;
 }

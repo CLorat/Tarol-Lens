@@ -27,10 +27,12 @@ builder.Services.AddSingleton<IKeyStore>(p => new InMemoryKeyStore(
 builder.Services.Configure<FileLinkOptions>(o => o.Keys.Add(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
 // In memory, or in PostgreSQL when there is a connection string: ConnectionStrings__Rentals.
 var database = builder.Configuration.GetConnectionString("Rentals");
-var tarol = builder.Services.AddTarol(Rentals.GeneratedModule.Module.With(new SecurityModule(RentalsSecurity.Map)), Rentals.Live.GeneratedModule.Module)
-    .WithReactions(Rentals.GeneratedReactions.Set)
-    .UseNpgsqlOrInMemoryStore(database, builder.Environment)
-    .AddReactionWorker();
+var tarol = builder.Services.AddTarol(Rentals.GeneratedModule.Module.With(new SecurityModule(RentalsSecurity.Map)), Rentals.Live.GeneratedModule.Module);
+// Reactions=false: nothing reacts to an event, as in a product whose model has no reactions
+var reacts = builder.Configuration.GetValue("Reactions", true);
+if (reacts) tarol.WithReactions(Rentals.GeneratedReactions.Set);
+tarol.UseNpgsqlOrInMemoryStore(database, builder.Environment);
+if (reacts) tarol.AddReactionWorker();
 tarol = (database is null ? tarol.UseInMemoryReadModels() : tarol.UseNpgsqlReadModels())
     // FreshSignIn=true: a rental asks for a security key within the last five minutes, as `signIn within 5 min with hwk` in the model would
     .AddSecurity(roles => { if (builder.Configuration.GetValue<bool>("FreshSignIn")) roles.FreshSignIn<StartRental>(TimeSpan.FromMinutes(5), "hwk"); })
@@ -40,7 +42,7 @@ tarol = (database is null ? tarol.UseInMemoryReadModels() : tarol.UseNpgsqlReadM
     .AddSearch(s => s.AddRentals())
     .UseInMemorySearch()
     .AddFiles();
-// a repair guide's pictures are kept in the commit of the event that shows them, so they lie where the events do
+// the pictures of a repair guide and of a plan are kept in the commit of the event that shows them, so they lie where the events do
 tarol = (database is null ? tarol.UseInMemoryBlobStore() : tarol.UseNpgsqlBlobStore()).AddScopedFiles();
 // the lists of the model, projected in this process (one host for writes and reads)
 tarol.AddProjections(p => p.AddModules());
@@ -66,6 +68,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapModules();
 app.MapRepairGuidePictures();
+app.MapPlanPictures();
 app.MapTarolFindings();
 app.MapTarolSearch();
 if (app.Environment.IsDevelopment())

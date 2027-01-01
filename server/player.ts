@@ -3,8 +3,9 @@
 // from outside is said, not skipped: the test is then "not playable".
 import { randomBytes } from 'node:crypto';
 import { routeOf, type AggregateIR, type CommandIR, type ContextIR, type GrantIR, type ListConditionIR, type LiteralIR, type ModelIR, type TestIR, type TestStepIR, type TestValueIR, type TypeIR } from '../../Tarol-Language/packages/language/src/ir.ts';
-import { nameFor } from '../app/src/model.ts';
+import { eventId, nameFor } from '../app/src/model.ts';
 import { onStage } from '../app/src/people.ts';
+import { isPlace, isPlan, placeWords, planWords } from '../app/src/plans.ts';
 import { isText, isTextType, ofParagraphs, plainOf } from '../app/src/texts.ts';
 import { Stage, type Message, type Person } from './stage.ts';
 
@@ -18,8 +19,6 @@ class Failed extends Error {}
 const lower = (s: string) => s[0]!.toLowerCase() + s.slice(1), id = /^[0-9a-f]{8}-[0-9a-f-]{27}$/;
 const utc = (t: string) => new Date(t + (t.length === 10 ? 'T00:00:00Z' : /Z$/.test(t) ? '' : t.length === 16 ? ':00Z' : 'Z')).toISOString();
 const name = (m: Message) => String(m['type']).split(/[.+]/).at(-1)!;
-/** Rentals.Rental+Damage+Reported: the aggregate comes first, an entity in the middle. */
-const path = (m: Message) => { const t = String(m['type']); return t.slice(t.lastIndexOf('.', t.indexOf('+')) + 1).split('+'); }, aggregate = (m: Message) => path(m)[0]!;
 /** How .NET writes a time span: 1.02:00:00. */
 const span = (ms: number) => { const p = (n: number) => String(n).padStart(2, '0'), a = Math.abs(ms), d = Math.floor(a / 864e5), rest = a % 1000; return `${ms < 0 ? '-' : ''}${d ? `${d}.` : ''}${p(Math.floor(a / 36e5) % 24)}:${p(Math.floor(a / 6e4) % 60)}:${p(Math.floor(a / 1e3) % 60)}${rest ? `.${String(rest).padStart(3, '0')}` : ''}`; };
 const literal = (l: LiteralIR): unknown => { switch (l.kind) { case 'int': case 'decimal': return Number(l.value); case 'duration': return span(l.ms); case 'datetime': return utc(l.value); case 'date': return l.value.slice(0, 10); case 'null': return null; default: return l.value; } };
@@ -36,7 +35,7 @@ export function agrees(got: unknown, want: unknown): boolean {
     // a value object with one member is written as the member
     return typeof got === 'number' && typeof want === 'string' && String(got) === want;
 }
-export const show = (v: unknown) => v === null || v === undefined ? 'nothing' : typeof v === 'string' ? v : isText(v) ? `“${plainOf(v)}”` : JSON.stringify(v);
+export const show = (v: unknown) => v === null || v === undefined ? 'nothing' : typeof v === 'string' ? v : isText(v) ? `“${plainOf(v)}”` : isPlan(v) ? planWords(v) : isPlace(v) ? placeWords(v) : JSON.stringify(v);
 /** A test gives a formatted text as its words: one paragraph, with an id nobody knows, as the .NET test makes it. */
 const asText = (v: unknown) => typeof v === 'string' ? ofParagraphs([v], undefined, () => randomBytes(4).toString('hex')) : v ?? null;
 
@@ -62,9 +61,12 @@ export class Play {
     /** Test names → the product's ids, and which aggregate an id is. */
     private bound = new Map<string, string>(); private latest = new Map<string, string>(); private kind = new Map<string, string>();
     private since: Message[] = []; private last: { error?: string; target?: string; own?: string } | undefined; private seen = 0; private position = ''; private acts: Person | undefined;
-    constructor(private readonly stage: Stage, private readonly url: string, model: ModelIR, context: string, readonly test: TestIR) {
+    constructor(private readonly stage: Stage, private readonly url: string, private readonly model: ModelIR, context: string, readonly test: TestIR) {
         const c = model.contexts.find(x => x.name === context); if (!c) throw new Error(`no context ${context}`); this.c = c; this.people = cast(c, test);
     }
+    /** What an event is of: its aggregate first, an entity in the middle. */
+    private path(m: Message) { const t = String(m['type']); return eventId(this.model.contexts, t).slice(4 + t.lastIndexOf('.', t.indexOf('+')) + 1).split('.'); }
+    private aggregate(m: Message) { return this.path(m)[0]!; }
     get next(): TestStepIR | undefined { return this.over ? undefined : this.test.steps[this.i]; }
     get result(): Result { return { test: this.test.name, context: this.c.name, ms: Math.round(performance.now() - this.started), steps: this.steps, ...(this.over ?? { outcome: 'passed' as const }) }; }
 
@@ -117,7 +119,7 @@ export class Play {
     private async recorded() {
         await this.does({ what: 'sync' });
         const l = this.stage.log.filter(m => m.n > this.seen && m.t === 'event' && m['tenant'] === this.tenant); this.seen = this.stage.log.at(-1)?.n ?? this.seen;
-        for (const e of l) { this.kind.set(e['stream'], aggregate(e)); this.position = e['position']; }
+        for (const e of l) { this.kind.set(e['stream'], this.aggregate(e)); this.position = e['position']; }
         return l;
     }
     private waiting() { return ((this.stage.state?.['waiting'] ?? []) as { id: string; reaction: string; stream: string; dueAt: string; error: string | null }[]); }
@@ -147,8 +149,8 @@ export class Play {
             const url = path.replace(/\{(\w+)\}/g, (_, n: string) => { const v = n === lower(x.aggregate) ? target : b.values[n]; if (typeof v !== 'string') throw new Failed(`${x.name} needs a ${n}, and the test has none yet`); delete b.values[n]; return encodeURIComponent(v); });
             const a = await this.http(p, verb, url, b.values, b.photo);
             this.since = await this.recorded();
-            const mine = this.since.find(e => aggregate(e) === x.aggregate) ?? this.since[0];
-            this.last = { ...(a.error ? { error: a.error } : {}), ...(mine ? { target: mine['stream'], own: aggregate(mine) } : target ? { target } : {}) };
+            const mine = this.since.find(e => this.aggregate(e) === x.aggregate) ?? this.since[0];
+            this.last = { ...(a.error ? { error: a.error } : {}), ...(mine ? { target: mine['stream'], own: this.aggregate(mine) } : target ? { target } : {}) };
             how = `${verb} ${path} as ${who} (${roles.join(', ')}): ${a.status}${a.error ? ` ${a.error}` : ''}`;
         }
         if (this.last?.error && s.kind === 'given') throw new Failed(`${x.name} was refused: ${this.last.error}`);
@@ -203,11 +205,11 @@ export class Play {
     // ---- what a step expects ----
     private emits(s: Extract<TestStepIR, { kind: 'emits' }>): string {
         if (this.last?.error) throw new Failed(`it was refused: ${this.last.error}`);
-        const found = this.since.filter(m => name(m) === s.event && (s.entity ? path(m).at(-2) === s.entity : !this.last?.own || aggregate(m) === this.last.own));
+        const found = this.since.filter(m => name(m) === s.event && (s.entity ? this.path(m).at(-2) === s.entity : !this.last?.own || this.aggregate(m) === this.last.own));
         if (found.length !== 1) throw new Failed(`${found.length ? `${found.length} ${s.event}, one expected` : `no ${s.event}`}; recorded: ${this.since.map(name).join(', ') || 'nothing'}`);
         for (const v of s.values) { const got = found[0]!['data'][v.field], want = this.value(v); if (!agrees(got, want)) throw new Failed(`${s.event}.${v.field} is ${show(got)}, the test expects ${show(want)}`); }
         // what a reaction created has a name from here on
-        const stream = found[0]!['stream'] as string; if (s.bind) { this.bound.set(s.bind, stream); this.latest.set(aggregate(found[0]!), stream); }
+        const stream = found[0]!['stream'] as string; if (s.bind) { this.bound.set(s.bind, stream); this.latest.set(this.aggregate(found[0]!), stream); }
         return 'the recorded events';
     }
     private async state(s: Extract<TestStepIR, { kind: 'state' }>): Promise<string> {
@@ -218,7 +220,7 @@ export class Play {
             if (r.status === 200 && r.json?.state !== undefined) { if (r.json.state !== s.state) throw new Failed(`the state is ${r.json.state}, the test expects ${s.state}`); return `${view.name}, read by ${p.user}`; }
         }
         // nobody can look at it: what the recorded events say
-        const of = this.c.aggregates.find(x => x.name === a)!, to = this.stage.log.filter(m => m.t === 'event' && m['tenant'] === this.tenant && m['stream'] === target).map(m => path(m).length === 2 ? of.events.find(e => e.name === name(m))?.to : undefined).filter(x => x !== undefined).at(-1);
+        const of = this.c.aggregates.find(x => x.name === a)!, to = this.stage.log.filter(m => m.t === 'event' && m['tenant'] === this.tenant && m['stream'] === target).map(m => this.path(m).length === 2 ? of.events.find(e => e.name === name(m))?.to : undefined).filter(x => x !== undefined).at(-1);
         if (to !== s.state) throw new Failed(`the state is ${to ?? 'unknown'} by its events, the test expects ${s.state}`);
         return 'the recorded events (no view shows this state)';
     }

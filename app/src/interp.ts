@@ -3,8 +3,9 @@
 // (rules "implemented in code", loads, does) has no body here and stops the step, unless a stand-in is given.
 import { nameFor } from './model';
 import { Formatted, checkText, emptyText, isText, isTextType, ofParagraphs, textWrites } from './texts';
+import { Place, Plan, checkPlace, checkPlan, existing, isPlace, isPlaceType, isPlan, isPlanType, planWrites, thingWords, type Checked, type PlanOf, type RawSheet, type Size } from './plans';
 import { nextUpcast, readField, storedEvent } from '../../../Tarol-Language/packages/language/src/ir.js';
-import type { AggregateIR, CommandIR, ContextIR, EntityIR, ErrorRef, EventIR, ExprIR, ForEachIR, ListIR, LiteralIR, ModelIR, ReadIR, RollupIR, RoleIR, TestIR, TypeIR } from '../../../Tarol-Language/packages/language/src/ir.js';
+import type { AggregateIR, CommandIR, ContextIR, EntityIR, ErrorRef, EventIR, ExprIR, ForEachIR, ListIR, LiteralIR, ModelIR, PlaceThingIR, ReadIR, RollupIR, RoleIR, TestIR, TypeIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 
 export class Time { constructor(readonly ms: number) {} toString() { return new Date(this.ms).toISOString().slice(0, 16).replace('T', ' '); } }
 export class Day { constructor(readonly day: number) {} toString() { return new Date(this.day * 864e5).toISOString().slice(0, 10); } }
@@ -15,12 +16,12 @@ export function spanText(ms: number): string {
     for (const [u, n] of [['d', 864e5], ['h', 36e5], ['min', 6e4], ['s', 1e3], ['ms', 1]] as const) { const c = Math.floor(r / n); if (c) out.push(`${c} ${u}`); r -= c * n; }
     return sign + out.slice(0, 2).join(' ');
 }
-export type Value = null | string | number | boolean | Time | Day | Span | Formatted | Value[] | { [k: string]: Value };
+export type Value = null | string | number | boolean | Time | Day | Span | Formatted | Plan | Place | Value[] | { [k: string]: Value };
 type Rec = { [k: string]: Value };
 
 export interface Instance { id: string; ctx: string; type: string; state: string | null; fields: Rec; version: number }
-export interface Fact { seq: number; at: number; ctx: string; aggregate: string; entity?: string; event: string; stream: string; data: Rec; by: string; cause?: number; from?: string | null; to?: string | null }
-export interface Check { kind: 'frozen' | 'skip' | 'transition' | 'let' | 'guard' | 'text' | 'when' | 'unique' | 'invariant' | 'access'; name: string; ok: boolean; expr?: ExprIR; note?: string; value?: Value; error?: string }
+export interface Fact { seq: number; at: number; ctx: string; aggregate: string; entity?: string; event: string; stream: string; /** The entity it is about, by its id. */ item?: string; data: Rec; by: string; cause?: number; from?: string | null; to?: string | null }
+export interface Check { kind: 'required' | 'frozen' | 'skip' | 'transition' | 'let' | 'guard' | 'text' | 'plan' | 'place' | 'when' | 'unique' | 'invariant' | 'access'; name: string; ok: boolean; expr?: ExprIR; note?: string; value?: Value; error?: string }
 export interface Run {
     ctx: string; command: string; user: string; at: number; input: Rec; target?: string; created?: string;
     checks: Check[]; facts: Fact[]; error?: { name: string; code: string }; skipped?: boolean; causedBy?: Fact; pending: Pending[];
@@ -32,9 +33,14 @@ class Refused extends Error { constructor(readonly code: string, readonly errorN
 
 export type StandIns = Record<string, (...args: Value[]) => Value>;
 const lower = (s: string) => s[0]!.toLowerCase() + s.slice(1);
-const isRec = (v: Value): v is Rec => v !== null && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Time) && !(v instanceof Day) && !(v instanceof Span) && !(v instanceof Formatted);
+/** What the product stores as one piece of JSON: equal when it is. */
+const isJson = (v: Value): v is Formatted | Plan | Place => v instanceof Formatted || v instanceof Plan || v instanceof Place;
+const isRec = (v: Value): v is Rec => v !== null && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Time) && !(v instanceof Day) && !(v instanceof Span) && !isJson(v);
 /** A formatted text as the product's JSON has it, or words, as the model's value. */
 const asText = (v: Value): Value => isText(v) ? new Formatted(v) : typeof v === 'string' ? new Formatted(ofParagraphs([v])) : v;
+/** The same by the shape of the JSON, where no type says what it is. */
+const byShape = (v: Value): Value => isText(v) ? new Formatted(v) : isPlan(v) ? new Plan(v) : isPlace(v) ? new Place(v) : v;
+const asInput = (t: TypeIR, v: Value): Value => isTextType(t) ? asText(v) : isPlanType(t) && isPlan(v) || isPlaceType(t) && isPlace(v) ? byShape(v) : v;
 const num = (v: Value): number => v instanceof Time || v instanceof Span ? v.ms : v instanceof Day ? v.day : typeof v === 'number' ? v : NaN;
 export function same(a: Value | undefined, b: Value | undefined): boolean {
     a ??= null; b ??= null;
@@ -43,7 +49,7 @@ export function same(a: Value | undefined, b: Value | undefined): boolean {
     if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
     if (a instanceof Time && b instanceof Time || a instanceof Span && b instanceof Span) return a.ms === b.ms;
     if (a instanceof Day && b instanceof Day) return a.day === b.day;
-    if (a instanceof Formatted && b instanceof Formatted) return a.json === b.json;
+    if (isJson(a) && isJson(b)) return a.constructor === b.constructor && a.json === b.json;
     if (isRec(a) && isRec(b)) { const k = new Set([...Object.keys(a), ...Object.keys(b)]); return [...k].every(x => same((a as Rec)[x], (b as Rec)[x])); }
     return false;
 }
@@ -80,8 +86,10 @@ export class World {
     facts: Fact[] = [];
     pending: Pending[] = [];
     now = parseTime('2026-01-05T09:00');
-    /** The product recorded the texts of what runs next: whether they may be saved is answered. */
+    /** The product recorded the texts, plans and places of what runs next: whether they may be saved is answered. */
     taken = false;
+    /** How large the pictures are that were uploaded, by their id: on the product it stands in the file. */
+    pictures = new Map<string, Size>();
     private count = new Map<string, number>();
     constructor(readonly model: ModelIR, readonly standIns: StandIns = {}) {}
 
@@ -92,6 +100,12 @@ export class World {
 
     snapshot() { return { i: [...this.instances].map(([k, v]) => [k, { ...v, fields: { ...v.fields } }] as const), f: this.facts.length, p: [...this.pending], n: this.now, c: [...this.count] }; }
     restore(s: ReturnType<World['snapshot']>) { this.instances = new Map(s.i.map(([k, v]) => [k, { ...v, fields: { ...v.fields } }])); this.facts = this.facts.slice(0, s.f); this.pending = [...s.p]; this.now = s.n; this.count = new Map(s.c); }
+
+    /** The sheet a place is on, as far as one is here: a name for it. */
+    sheetOf(p: Place): RawSheet | undefined {
+        for (const i of this.instances.values()) for (const v of Object.values(i.fields)) if (v instanceof Plan) { const s = v.raw.sheets.find(x => x.id === p.raw.sheet); if (s) return s; }
+        return undefined;
+    }
 
     // ---- expressions ----
     private member(v: Value, name: string, s: Scope): Value {
@@ -248,6 +262,7 @@ export class World {
                 const from = col.copy!.list ? world.list(col.copy!.list, c) : undefined;
                 return from ? world.row(from.ctx, from.list, other, now)[col.copy!.member] ?? null : world.read(other, col.copy!.member);
             });
+            else if (col.spot) { const { place, part } = col.spot; define(col.name, () => { const p = world.read(i, place); return p instanceof Place ? part === 'of' ? p.raw.of : p.raw.sheet : null; }); }
             else if (col.rollup) define(col.name, () => world.rollup(c, l, col.rollup!, i, row, now));
         }
         return row;
@@ -313,16 +328,19 @@ export class World {
         for (const e of a.entities) fields[e.collection] = [];
         return { id: `${a.name}#${n}`, ctx, type: a.name, state: a.states.find(s => s.initial)?.name ?? null, fields, version: 0 };
     }
-    exec(ctx: string, name: string, given: Rec, o: { user?: string; target?: string; cause?: Fact; /** What they may is decided by these roles; without them nobody asks. */ claims?: string[] } = {}): Run {
+    exec(ctx: string, name: string, given: Rec, o: { user?: string; target?: string; cause?: Fact; /** What they may is decided by these roles; without them nobody asks. */ claims?: string[]; /** Not all of what was given is known: what is missing isn't asked. */ partly?: boolean } = {}): Run {
         const c = this.ctx(ctx), cmd = this.command(ctx, name), a = this.agg(ctx, cmd.aggregate), user = o.user ?? 'system';
         const input: Rec = {};
-        for (const f of cmd.inputs) { const v = given[f.name] ?? (f.type.kind === 'list' && !f.type.optional ? [] : null); input[f.name] = isTextType(f.type) ? asText(v) : v; }
+        for (const f of cmd.inputs) { const v = given[f.name] ?? (f.type.kind === 'list' && !f.type.optional ? [] : null); input[f.name] = asInput(f.type, v); }
         const run: Run = { ctx, command: name, user, at: this.now, input, checks: [], facts: [], pending: [], missing: [], ...(o.cause ? { causedBy: o.cause } : {}) };
         const before = this.snapshot();
         const check = (k: Check['kind'], n: string, ok: boolean, more: Partial<Check> = {}) => { run.checks.push({ kind: k, name: n, ok, ...more }); return ok; };
         try {
             if (cmd.inCode || cmd.does || cmd.loads) throw new NeedsCode(`${name} is implemented in C#`);
             if (o.claims) this.allow(c, name, o.claims);
+            // refused before anything is read: an empty place is no way to take something off. What a reaction gives, the model has checked
+            const empty = o.cause || o.partly || this.taken ? undefined : cmd.inputs.find(f => !f.type.optional && f.type.kind !== 'list' && input[f.name] === null);
+            if (empty) { check('required', empty.name, false, { error: 'Required', note: `${empty.name} is given` }); throw new Refused('Required', 'Required'); }
             const names = new Map<string, Value>([['input', input]]);
             const reads = new Map<string, Instance | null>();
             const read = (r: ReadIR, of?: Instance) => {
@@ -361,6 +379,11 @@ export class World {
                 const err = this.errorOf(a.frozen.error);
                 if (!check('frozen', a.frozen.states.join(', '), !a.frozen.states.includes(self.state), { error: err.errorName, note: `not in ${a.frozen.states.join(', ')}` })) throw err;
             }
+            // an entity that an event is on has to be there, before anything else is asked; its name then means it
+            const rows = existing(a, cmd).map(x => ({ ...x, item: this.entityAt(self!, x.entity, this.eval(x.at, scope)) }));
+            for (const x of rows) if (!x.item) throw new Refused(`${x.entity.name}.NotFound`, `${x.entity.name}.NotFound`);
+            if (rows.length === 1) names.set(rows[0]!.name, rows[0]!.item!);
+            const was = (w: { entity?: string; field: { name: string } }) => w.entity ? rows.find(x => x.entity.name === w.entity)?.item?.[w.field.name] : self!.fields[w.field.name], planned = this.plans(cmd, a, input, was);
             for (const e of cmd.skips) { const skip = this.eval(e, scope) === true; check('skip', 'skip when', !skip, { expr: e }); if (skip) { run.skipped = true; return run; } }
             if (cmd.transitions && !check('transition', `${cmd.transitions.from.join(', ')} → ${cmd.transitions.to.join(', ')}`, cmd.transitions.from.includes(self.state ?? ''), { error: `${a.name}State.NotAllowed` })) throw new Refused(`${a.name}State.NotAllowed`, `${a.name}State.NotAllowed`);
             for (const l of cmd.lets) { const v = this.eval(l.value, scope); names.set(l.name, v); check('let', l.name, true, { expr: l.value, value: v }); }
@@ -370,6 +393,7 @@ export class World {
                 if (!check('guard', g.name, this.eval(g.condition, scope) === true, { expr: g.condition, error: err.errorName })) throw err;
             }
             this.texts(a, cmd, input, self, check);
+            this.onPlans(a, cmd, input, self, rows.length === 1 ? rows[0]!.item : undefined, was, planned, check, run);
             let last = true;
             for (const e of cmd.emits) {
                 if (e.when) last = check('when', e.event, this.eval(e.when, scope) === true, { expr: e.when });
@@ -410,6 +434,49 @@ export class World {
             if (!check('text', w.input, !found.refused, { note: `${w.input} holds what ${w.field.name} allows`, ...(found.refused ? { error: found.refused } : {}) })) throw new Refused(found.refused!, found.refused!);
         }
     }
+    private entityAt(self: Instance, entity: EntityIR, id: Value): Rec | undefined { const at = isRec(id) ? id['id']! : id; return ((self.fields[entity.collection] as Rec[] | undefined) ?? []).find(x => same(x['id'], at)); }
+    /** What comes of each plan a command stores. Its pictures get their sizes before anything compares it, so the same plan again is the same. */
+    private plans(cmd: CommandIR, a: AggregateIR, input: Rec, was: (w: { entity?: string; field: { name: string } }) => Value | undefined): Map<string, Checked> {
+        const out = new Map<string, Checked>();
+        for (const w of planWrites(a, cmd)) {
+            const plan = input[w.input]; if (!(plan instanceof Plan) || out.has(w.input)) continue;
+            const stored = was(w), { plan: sized, found } = checkPlan(w.field, plan, stored instanceof Plan ? stored : undefined, this.pictures); input[w.input] = sized; out.set(w.input, found);
+        }
+        return out;
+    }
+    /** The plans and places a command stores, against what the field of each allows and what is there. */
+    private onPlans(a: AggregateIR, cmd: CommandIR, input: Rec, self: Instance, item: Rec | undefined, was: (w: { entity?: string; field: { name: string } }) => Value | undefined, planned: Map<string, Checked>, check: (k: Check['kind'], n: string, ok: boolean, more?: Partial<Check>) => boolean, run: Run) {
+        for (const w of planWrites(a, cmd)) {
+            const v = input[w.input], stored = was(w); let found: Checked, note: string;
+            if (v instanceof Plan) { found = planned.get(w.input) ?? {}; note = `${w.input} holds what ${w.field.name} allows`; }
+            else if (v instanceof Place) {
+                const things = w.field.place === 'code' ? undefined : w.field.place ?? [], known = things?.map(t => this.planOf(self, item, t));
+                found = known ? checkPlace(v, stored instanceof Place ? stored : undefined, known.flatMap(x => x.on ? [x.on] : [])) : v.json === (stored instanceof Place ? stored.json : '') ? {} : { unknown: 'whose plan it may be on is decided in C#' };
+                // what isn't here may be the very thing it is on
+                const gone = known?.find(x => x.missing); if (found.refused === 'Place.NotHere' && gone && !this.taken) { run.missing.push(gone.missing!); found = { unknown: `its ${gone.missing} is not known here, so neither is its plan` }; }
+                note = `${w.input} is on ${things?.map(thingWords).join(' or on ') ?? 'a plan that it may be on'}`;
+            } else continue;
+            if (this.taken) found = {};
+            if (found.unknown) throw new NeedsCode(`${w.input}: ${found.unknown}`);
+            if (!check(v instanceof Plan ? 'plan' : 'place', w.input, !found.refused, { note, ...(found.refused ? { error: found.refused } : {}) })) throw new Refused(found.refused!, found.refused!);
+        }
+    }
+    /** One of the things a place may be on, found from what is stored, never from the request; `missing`: the aggregate on the way that isn't here. */
+    private planOf(self: Instance, item: Rec | undefined, t: PlaceThingIR): { on?: PlanOf; missing?: string } {
+        const on = (from: Instance | undefined, path: string[], first?: Rec): { i?: Instance; missing?: string } => {
+            let i = from;
+            for (const [n, name] of path.entries()) {
+                const type = (n === 0 && first ? this.agg(self.ctx, self.type).entities.flatMap(e => e.fields) : this.agg(i!.ctx, i!.type).fields).find(f => f.name === name)?.type, id = n === 0 && first ? first[name] : i!.fields[name];
+                if (typeof id !== 'string') return {}; i = this.instances.get(id); if (!i) return { missing: type?.kind === 'id' ? type.aggregate : name };
+            }
+            return i ? { i } : {};
+        };
+        const thing = on(self, t.path, t.fromEntity ? item : undefined); if (!thing.i) return thing.missing ? { missing: thing.missing } : {};
+        const holder = on(thing.i, t.sheets.path); if (!holder.i) return holder.missing ? { missing: holder.missing } : {};
+        const plan = holder.i.fields[t.sheets.field]; return { on: { of: thing.i.id, ...(plan instanceof Plan ? { plan } : {}), ...(t.kind ? { kind: t.kind } : {}) } };
+    }
+    /** What somebody may place something on, for a form: each thing of the field with the plan it has now. */
+    placesFor(self: Instance, item: Rec | undefined, things: PlaceThingIR[]): PlanOf[] { return things.flatMap(t => this.planOf(self, item, t).on ?? []).filter(x => x.plan?.raw.sheets.length); }
     /** Whether these roles may run a command: first at all, then with what it is about. */
     private allow(c: ContextIR, command: string, claims: string[], about?: Scope) {
         const grants = c.roles.filter(r => claims.includes(r.claim)).flatMap(r => r.grants.filter(g => g.action === 'execute' && g.targets.some(t => t.kind === 'command' && t.name === command)));
@@ -417,19 +484,25 @@ export class World {
         if (!about || grants.some(g => !g.condition || this.eval(g.condition, about) === true)) return;
         const own = grants.find(g => g.error)?.error; throw own ? this.errorOf(own) : new Refused('Auth.Forbidden', 'Forbidden');
     }
-    private apply(c: ContextIR, a: AggregateIR, self: Instance, ev: EventIR, data: Rec, entity: EntityIR | undefined, at: Value | undefined, _f: Fact) {
+    /** A new row's id. It counts every row there ever was: one that is gone doesn't leave its id to the next. */
+    private nextRow(entity: EntityIR, self: Instance): string { const of = `${entity.name}#${self.id}`, n = (this.count.get(of) ?? 0) + 1; this.count.set(of, n); return `${of}/${n}`; }
+    private apply(c: ContextIR, a: AggregateIR, self: Instance, ev: EventIR, data: Rec, entity: EntityIR | undefined, at: Value | undefined, f: Fact) {
         self.version++;
         const s: Scope = { ctx: c, names: new Map([['event', { ...data, stream: self.id }]]), self, now: this.now, user: '' };
         const list = (n: string) => (self.fields[n] as Rec[] | undefined) ?? [];
         if (entity) {
-            if (ev.role === 'creates') { const item: Rec = { id: `${entity.name}#${self.id}/${list(entity.collection).length + 1}`, $type: entity.name }; for (const f of entity.fields) item[f.name] = data[f.name] ?? initialOf(f.type); self.fields[entity.collection] = [...list(entity.collection), item]; }
+            if (at !== undefined && at !== null) f.item = String(isRec(at) ? at['id'] : at);
+            if (ev.role === 'creates') { const item: Rec = { id: this.nextRow(entity, self), $type: entity.name }; for (const f of entity.fields) item[f.name] = data[f.name] ?? initialOf(f.type); f.item = String(item['id']); self.fields[entity.collection] = [...list(entity.collection), item]; }
             else if (ev.role === 'deletes') self.fields[entity.collection] = list(entity.collection).filter(x => !same(x['id'], isRec(at ?? null) ? (at as Rec)['id'] : at));
             else self.fields[entity.collection] = list(entity.collection).map(x => same(x['id'], isRec(at ?? null) ? (at as Rec)['id'] : at) ? { ...x, ...Object.fromEntries(Object.entries(data).filter(([k]) => entity.fields.some(f => f.name === k))) } : x);
         } else for (const f of ev.fields) if (a.fields.some(x => x.name === f.name)) self.fields[f.name] = data[f.name] ?? null;
         for (const m of ev.applies) self.fields[m.field] = this.eval(m.value, s);
         const row = (m: { field: string; value: ExprIR }[], base: Rec, names: [string, Value][] = []) => ({ ...base, ...Object.fromEntries(m.map(x => [x.field, this.eval(x.value, { ...s, names: new Map([...s.names, ...names]) })])) });
         for (const st of ev.statements) switch (st.kind) {
-            case 'apply': self.fields[st.field] = this.eval(st.value, s); break;
+            case 'apply': {
+                const v = this.eval(st.value, s), own = entity?.fields.some(x => x.name === st.field);
+                if (own) self.fields[entity!.collection] = list(entity!.collection).map(x => x['id'] === f.item ? { ...x, [st.field]: v } : x); else self.fields[st.field] = v; break;
+            }
             case 'add': {
                 const items = st.forEach ? (this.eval(st.forEach.list, s) as Value[]).map(v => row(st.mappings, {}, [[st.forEach!.item, v]])) : [row(st.mappings, {})];
                 self.fields[st.collection] = [...list(st.collection), ...items]; break;
@@ -488,7 +561,7 @@ export class World {
     }
     /** Gives a copy of a recorded event, with other values, to its reactions; the copy itself is not recorded. */
     asIf(event: Fact, data: Rec) {
-        this.react({ ...event, at: this.now, data: { ...event.data, ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, isText(v) ? new Formatted(v) : v])) } }, { ctx: event.ctx, command: '', user: event.by, at: this.now, input: {}, checks: [], facts: [], pending: [], missing: [] });
+        this.react({ ...event, at: this.now, data: { ...event.data, ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, byShape(v)])) } }, { ctx: event.ctx, command: '', user: event.by, at: this.now, input: {}, checks: [], facts: [], pending: [], missing: [] });
     }
 
     // ---- the model's tests ----

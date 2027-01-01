@@ -152,7 +152,7 @@ running product**, and the Live view lets you watch it. No line of the model or 
 **"Not playable" is an answer of its own**, with the reason; it is neither failed nor left out. Of the 38: 21 store an event as an older version
 wrote it, and 17 run a command that only the product's own code or a timer runs, at a moment when it doesn't.
 
-**It notices.** `tests/wrong.tarol` has a wrong expectation of each kind, fifteen in all, and each fails with what the product did:
+**It notices.** `tests/wrong.tarol` has a wrong expectation of each kind, seventeen in all, and each fails with what the product did:
 `Returned.amountDue is 6, the test expects 7`. **[verified]**
 
 **On PostgreSQL** the example gives the same result, also with three hosts on one server at once (`eng/test-postgres.sh`). Another
@@ -193,6 +193,38 @@ on PostgreSQL:
 The probe leaves the store of pictures alone. An upload is seen by its uploader only, until an event keeps it in its own commit; a picture that
 belongs to another text is refused, and with it the whole change. A command with a text takes its long request, every other one 64 KB. The host deletes uploads
 that nothing kept after a week of **its** clock: who moves it on by eight days loses them at the next look, once an hour. **[by reading]**
+
+## Plans and places
+
+A plan (`PlanSheets`) is a list of sheets, each a name and a picture; a place (`PlaceOnPlan`) is a thing, one of its sheets and a spot on it. Both are
+stored as JSON. **[verified]** by `tests/plans.test.ts` and `tests/plans.spec.ts`, on the running example, and by `tests/rows.test.ts` without a host:
+
+* **Reading.** `2 sheets: Ground floor, Cellar` and `on “Ground floor”, 25 % from the left, 50 % from the top`; an absent place is *on no plan*. A place names
+  its sheet only by an id, so the name comes from the plans that were recorded before; without one it is the end of the id.
+* **The inspector** says how many sheets a plan may have, whose plans a place may be on, which commands place, move and take off, that an event keeps its
+  plan's pictures, and which lists are asked for one thing's plan or one sheet (`placeOf`, `placeSheet`). `rules in code` is among what is decided in C#.
+* **Checked as the product does:** the number of sheets, their names, a new picture's proportions; that the thing is one the place may be on now, that the
+  sheet is there and the spot on it. What stays as it was may stay, also when its sheet is gone. Of a plan with several mistakes the product says all; the one the
+  lens knows has to be among them.
+* **What a command needs and doesn't get** is refused with `Required` before anything else is asked, as on the product: an empty place never takes something off. What a
+  single value may be (`length`, `range`) the lens doesn't check: such a refusal is among *not compared*.
+* **Only the product says** whether an uploaded picture is there, and how large it is: it reads both from the file. A refusal for it is among *not compared*, with the
+  reason. The size of a new picture stands beside the comparison as *Only the product says: …*; everything else of that plan is compared.
+* **One row of an entity.** A command about one dent finds it by its id, and `Dent.NotFound` is known. Events of two dents are told apart. A row that is gone
+  doesn't leave its number to the next one.
+* **Play** has a line for each sheet. The lens makes up a blank picture of 1200 by 900 for a new one, and says so: it has no file, and only the product measures
+  one. A place is picked from the plans that are there, by clicking or in percent; until one is picked, a command that needs a place can't be run. A command on a
+  row has a choice of the rows.
+* **As if …** offers the plans that were recorded here, and *on no plan*. A plan stays as it is there: its pictures are files of the product.
+* **In a test** neither a plan nor a place can be given yet, except `null`, and one row can't be named. So a recorded test has a comment for these steps, with what was
+  given in words, and for what follows from them; a new dent with a place is recorded without it, and that is said. `tarol-lens test` plays what a test can
+  say. The pictures go through an address of the host's own (`MapPlanPictures`), which the model doesn't name, so no step is made up for it. What was refused
+  because something was missing, or a value was too long, is a comment as well: the language refuses such a test, or the lens couldn't play it.
+* **In a browser test** a click on the plan is a click at the same spot, and a key is pressed as often as somebody pressed it. Who drags the plan or turns the
+  wheel gets a comment: the lens can't do that again.
+
+The lens' own forms (*As if …*, *Model test*) are parts of its page, without a backdrop: a click beside one never closed it, and what was typed stays until
+somebody closes the form. So `closeOnBackdrop` of Tarol-Svelte's `Dialog` is set nowhere here. **[verified]** by `tests/plans.spec.ts`
 
 ## Tests from what happened
 
@@ -267,6 +299,8 @@ The probe reads around these gaps; a tool people rely on should not.
 | Tarol-Language | seconds in a test's `at` | minutes |
 | Tarol-Language | name the mark of a stored text in a test (`startedFrom <- mark(guide.text)`) | a comment in the recorded test |
 | Tarol-Language | a formatted text in a test, with more than one paragraph | its words as one paragraph, and a comment |
+| Tarol-Language | a plan and a place in a test (`plan <- sheets "Ground"`, `place <- on station at 25 % 50 %`) | `null` only; a comment in the recorded test |
+| Tarol-Language | name the row an event made (`then emits Dent.Found { … } -> dent` names the bike) | a comment in the recorded test |
 | Tarol-Language | say what a system outside does | a comment in the recorded test; proposed in [language.md](language.md) |
 | Tarol-Net | an event delivered to its reactions again, in `ReactionTest` | a comment in the recorded test: a generated reaction ignores the second delivery, so only one written by hand can fail |
 
@@ -287,7 +321,7 @@ The probe reads around these gaps; a tool people rely on should not.
 * A model without `person` gives its tests' people the roles they need, so those tests don't check access.
 * Tests play one after another, because they share the host's one clock.
 * A product without tenants (`tenancy global`) can't play them: they would see each other's data.
-* A photo as an input can't be played: a test of the model has no file. Nor can a text with a picture: its upload is an endpoint of the host's own.
+* A photo as an input can't be played: a test of the model has no file. Nor can a text with a picture, or a plan: its upload is an endpoint of the host's own.
 * A request that didn't come from a person on the stage (a script, another program) has no values the lens could compare: it calls them a difference.
 * On PostgreSQL what a test did stays in the database, in its tenant, and its timers stay in the outbox: without the lens, the product's workers
   would run them. Give the tests a database of their own, through the environment (`ConnectionStrings__…`): `tarol-lens.json` is no place

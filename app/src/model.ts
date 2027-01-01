@@ -32,6 +32,12 @@ export function paths(e: ExprIR, bound: string[] = []): { head: string; segments
     }
 }
 
+/** An event of the product, by its .NET type, as the model names it. An entity is a class beside its aggregate, not inside: `Rentals.Dent+Placed` is `evt:Rentals.CargoBike.Dent.Placed`. */
+export function eventId(contexts: ContextIR[], type: string): string {
+    const at = type.lastIndexOf('.', type.indexOf('+')), c = contexts.find(x => x.name === type.slice(0, at)), names = type.slice(at + 1).split('+');
+    const owner = names.length === 2 && !c?.aggregates.some(a => a.name === names[0]) ? c?.aggregates.find(a => a.entities.some(e => e.name === names[0])) : undefined; return `evt:${[type.slice(0, at), ...(owner ? [owner.name] : []), ...names].join('.')}`;
+}
+
 export class Graph {
     items = new Map<string, Item>();
     commands = new Map<string, { c: ContextIR; x: CommandIR; a: AggregateIR }>();
@@ -94,7 +100,9 @@ export class Graph {
         // a test that starts from another has its steps first
         return [...from ? this.stepText(`test:${c}.${from.test}`) : [], ...(this.p.steps[test] ?? []).map(([a, b]) => l!.slice(a - 1, b).map(x => x.trim()).join(' '))];
     }
-    screensOf(name: string, c: string): string[] { return this.p.model.contexts.find(x => x.name === c)!.screens.filter(s => s.shows.some(x => x.name === name) || s.actions.includes(name)).map(s => `screen:${c}.${s.name}`); }
+    screensOf(name: string, c: string): string[] { return this.p.model.contexts.find(x => x.name === c)!.screens.filter(s => s.shows.some(x => x.name === name || x.kind === 'view' && this.offeredBy(c, x.name).includes(name)) || s.actions.includes(name)).map(s => `screen:${c}.${s.name}`); }
+    /** The commands a view offers itself: on a row it shows, and on the plan that its rows stand on. */
+    offeredBy(c: string, view: string): string[] { const v = this.views.get(`view:${c}.${view}`)?.v; return v ? [...v.rowActions.map(r => r.command), ...[...v.related.map(r => r.plan), ...v.entries.map(e => e.plan)].flatMap(p => [p?.put, p?.takeOff].filter(x => x !== undefined))] : []; }
 
     /** The list a name means, from a context. */
     listId(name: string, c: string) { if (name.includes('.')) return `list:${name}`; return this.lists.has(`list:${c}.${name}`) ? `list:${c}.${name}` : [...this.lists.keys()].find(k => k.endsWith('.' + name)) ?? `list:${c}.${name}`; }
@@ -127,6 +135,7 @@ export class Graph {
             const to = `col:${id.slice(5)}.${k.name}`;
             if (k.copy) { if (k.copy.list) flow(`col:${this.listId(k.copy.list, c.name).slice(5)}.${k.copy.member}`, to, `copied through ${k.copy.reference}`); }
             else if (k.rollup) { const o = this.listId(k.rollup.list, c.name).slice(5); if (k.rollup.member && k.rollup.member !== 'id') flow(`col:${o}.${k.rollup.member}`, to, `${k.rollup.kind} of ${k.rollup.list}`); }
+            else if (k.spot) flow(`field:${c.name}.${l.aggregate}.${k.spot.place}`, to, k.spot.part === 'of' ? 'what it is on' : 'the sheet it is on');
             else if (k.name !== 'state') flow(`field:${c.name}.${l.aggregate}.${k.name}`, to);
         }
         for (const [id, { c, v }] of this.views) for (const f of v.fields) if (f !== 'state') flow(`field:${c.name}.${v.aggregate}.${f}`, `col:${id.slice(5)}.${f}`);
@@ -136,7 +145,7 @@ export class Graph {
         const [k, rest] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)], p = rest.split('.'), f = p.pop()!;
         const field = k === 'in' ? this.commands.get('cmd:' + p.join('.'))?.x.inputs.find(x => x.name === f) : k === 'ef' ? this.events.get('evt:' + p.join('.'))?.e.fields.find(x => x.name === f)
             : k === 'field' ? this.aggregates.get('agg:' + p.join('.'))?.a.fields.find(x => x.name === f) ?? this.aggregates.get('agg:' + p.join('.'))?.a.derived.find(x => x.name === f)
-            : (() => { const l = this.lists.get('list:' + p.join('.')) ?? undefined, v = this.views.get('view:' + p.join('.')); const a = l ? this.aggregates.get(`agg:${l.c.name}.${l.l.aggregate}`) : v ? this.aggregates.get(`agg:${v.c.name}.${v.v.aggregate}`) : undefined; return a?.a.fields.find(x => x.name === f); })();
+            : (() => { const l = this.lists.get('list:' + p.join('.')) ?? undefined, v = this.views.get('view:' + p.join('.')); const a = l ? this.aggregates.get(`agg:${l.c.name}.${l.l.aggregate}`) : v ? this.aggregates.get(`agg:${v.c.name}.${v.v.aggregate}`) : undefined; const spot = l?.l.columns.find(x => x.name === f)?.spot, of = a?.a.fields.find(x => x.name === (spot?.place ?? f)); return of && spot ? { ...of, type: { kind: 'builtin' as const, name: 'Guid' as const, optional: true } } : of; })();
         return field ? { type: field.type, pii: 'pii' in field && field.pii } : {};
     }
     /** A state move: which command takes the aggregate from where to where. */

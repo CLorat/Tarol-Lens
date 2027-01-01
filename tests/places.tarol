@@ -1,0 +1,32 @@
+context Rentals
+
+// Plans and places: a test has no word for one, only null for a place that may be absent.
+
+test ADentMayHaveNoPlace {
+  given ListBikeModel { name <- "Long" } by staff -> model
+  given BuyCargoBike { code <- "C-1"  model <- model } by staff -> bike
+  when NoteDent { what <- "Scratch"  place <- null } on bike by staff
+  then emits Dent.Found { what <- "Scratch"  place <- null }
+}
+test APumpIsOnNoPlanAtFirst {
+  given OpenStation { name <- "North" } by staff -> station
+  given AddArea { name <- "Yard"  station <- station } by staff -> area
+  when InstallPump { name <- "Pump 1"  area <- area } by staff -> pump
+  then list Pumps row pump { name <- "Pump 1"  place <- null  areaStation <- station }
+  then list Pumps where placeOf == "0197a4b2-0000-7000-8000-000000000001" count 0
+  then list Pumps where placeSheet == "0197a4b2-0000-7000-8000-000000000002" count 0
+}
+test ADentThatIsNotThereIsNoCommandsRow {
+  given ListBikeModel { name <- "Long" } by staff -> model
+  given BuyCargoBike { code <- "C-1"  model <- model } by staff -> bike
+  when TakeDentOff { dent <- "0197a4b2-0000-7000-8000-000000000003" } on bike by staff
+  then error "Dent.NotFound"
+  when MendDent { dent <- "0197a4b2-0000-7000-8000-000000000003" } on bike by staff
+  then error "Dent.NotFound"
+}
+test ARentalWithADamageIsStillARental {
+  given StartRental { bike <- "B-1" } by rita at 2026-11-02T10:00 -> rental
+  when ReportDamage { kind <- Flat } on rental by rita at 2026-11-02T10:10
+  then emits Damage.Reported { kind <- Flat }
+  then state Active
+}

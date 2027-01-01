@@ -581,6 +581,7 @@ sealed class Stage
     {
         PositionedEvent? p; lock (_gate) _events.TryGetValue(id, out p);
         if (p is null) return "The lens has not seen this event.";
+        if (_rows is null) return "This product has no reactions: nothing would hear of it.";
         if (how == "as-if")
         {
             var type = p.Event.Event.Event.GetType();
@@ -588,7 +589,7 @@ sealed class Stage
             p = p with { Event = p.Event with { EventId = Guid.CreateVersion7(), RecordedAt = _clock.GetUtcNow(), Event = p.Event.Event with { Event = domainEvent } } };
         }
         _out.Writer.TryWrite(Told(p, "fire", how, id));
-        var names = _rows!.ReactionsTo(p.Event.Event.Event).ToArray(); var pipeline = _services!.GetRequiredService<ChangePipeline>();
+        var names = _rows.ReactionsTo(p.Event.Event.Event).ToArray(); var pipeline = _services!.GetRequiredService<ChangePipeline>();
         foreach (var reaction in names)
         {
             string outcome; string? why = null;

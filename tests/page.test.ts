@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { createServer, get, type IncomingMessage } from 'node:http';
 import { test } from 'node:test';
-import { freePort } from '../server/product.ts';
 import { Stage } from '../server/stage.ts';
+import { freePair } from './ports.ts';
 
 test('a page may stand in a pane and in a window, and keeps its other headers', async t => {
     const product = createServer((_, r) => { r.writeHead(200, { 'content-type': 'text/html', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'", 'cross-origin-opener-policy': 'same-origin', 'referrer-policy': 'no-referrer' }).end('<head><title>Shop</title></head>'); });
-    const url = new URL(`http://127.0.0.1:${await freePort()}`), stage = new Stage({ port: await freePort(), pages: '', agent: '', page: url, signsIn: false }); t.after(() => { product.close(); stage.close(); });
+    const url = new URL(`http://127.0.0.1:${await freePair()}`), stage = new Stage({ port: await freePair(), pages: '', agent: '', page: url, signsIn: false }); t.after(() => { product.close(); stage.close(); });
     await new Promise<void>(ok => { product.listen(+url.port, '127.0.0.1', ok); }); await stage.listen();
     const r = await new Promise<IncomingMessage>((ok, no) => { get({ host: '127.0.0.1', port: stage.port + 1, headers: { host: `ada.lens.localhost:${stage.port + 1}` } }, ok).on('error', no); }); let body = ''; for await (const b of r) body += b;
     // a window whose opener is cut off could neither say where it is nor be found again

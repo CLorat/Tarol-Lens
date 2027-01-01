@@ -1,6 +1,6 @@
 // Formatted text (Tarol.RichText), as far as the lens needs it: a stored one read as words, plain words written as one, its mark,
 // and what the model's rules say of plain paragraphs. The editor and the whole check are the product's own (@clorat/tarol-richtext).
-import type { AggregateIR, CommandIR, ExprIR, FieldIR, TextRulesIR, TypeIR } from '../../../Tarol-Language/packages/language/src/ir.js';
+import type { AggregateIR, CommandIR, EventIR, ExprIR, FieldIR, TextRulesIR, TypeIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 
 type Members = Record<string, unknown>;
 interface Run { text?: string; target?: string; id?: string; alt?: string; link?: string }
@@ -105,14 +105,17 @@ export const typed = (s: string, was?: RawText, id?: () => string): RawText => o
 // ---- what the model says of it ----
 /** A command's text on its way into the store: the input and the stored field whose rules hold for it (the language's textWrites). */
 export interface TextWrite { input: string; field: FieldIR; entity?: string; event: string }
-export function textWrites(a: AggregateIR, x: CommandIR): TextWrite[] {
+export const textWrites = (a: AggregateIR, x: CommandIR): TextWrite[] => storedInputs(a, x, isTextType);
+/** The fields of a type that an event's member ends up in: the one of its name, and those the event sets from it. */
+export const setBy = (fields: FieldIR[], event: EventIR, member: string, is: (t: TypeIR) => boolean) => fields.filter(f => is(f.type) && !f.extern && (f.name === member || event.statements.some(s => s.kind === 'apply' && s.field === f.name && s.value.kind === 'path' && s.value.head === 'event' && s.value.segments.join('.') === member)));
+/** The inputs of a type that a command stores as they are, and the field each is stored in. */
+export function storedInputs(a: AggregateIR, x: CommandIR, is: (t: TypeIR) => boolean): TextWrite[] {
     if (x.inCode || x.does || a.extern || a.partial) return [];
     return x.emits.flatMap(e => {
         const entity = e.entity ? a.entities.find(y => y.name === e.entity) : undefined, event = (entity?.events ?? (e.entity ? [] : a.events)).find(y => y.name === e.event);
-        return (event?.fields ?? []).filter(m => isTextType(m.type)).flatMap(m => {
-            const v = e.mappings.find(y => y.field === m.name)?.value, input = v?.kind === 'path' && v.head === 'input' && v.segments.length === 1 ? x.inputs.find(i => i.name === v.segments[0] && isTextType(i.type)) : undefined;
-            return !input ? [] : (entity?.fields ?? a.fields).filter(f => isTextType(f.type) && !f.extern && (f.name === m.name || event!.statements.some(s => s.kind === 'apply' && s.field === f.name && s.value.kind === 'path' && s.value.head === 'event' && s.value.segments.join('.') === m.name)))
-                .map(field => ({ input: input.name, field, event: e.event, ...(entity ? { entity: entity.name } : {}) }));
+        return (event?.fields ?? []).filter(m => is(m.type)).flatMap(m => {
+            const v = e.mappings.find(y => y.field === m.name)?.value, input = v?.kind === 'path' && v.head === 'input' && v.segments.length === 1 ? x.inputs.find(i => i.name === v.segments[0] && is(i.type)) : undefined;
+            return !input ? [] : setBy(entity?.fields ?? a.fields, event!, m.name, is).map(field => ({ input: input.name, field, event: e.event, ...(entity ? { entity: entity.name } : {}) }));
         });
     });
 }
@@ -136,12 +139,12 @@ export function marks(x: CommandIR, a: AggregateIR): Map<string, string> {
 }
 
 const never = /\u034f|\u17b4|\u17b5|[\p{VS}\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\u115f\u1160\u2065\u2800\u3164\uffa0\ufff0-\ufff8\ufffc\ufdd0-\ufdef\u{e0000}-\u{e0fff}]/u;
-/** The first character nobody would see; \n and \t may stand in a line. */
-function hidden(s: string): boolean {
+/** Whether a character stands in it that nobody would see; \n and \t may stand in a line of a text, not in a name. */
+export function hidden(s: string, breaks = true): boolean {
     let before = 0;
     for (const sign of s) {
         const c = sign.codePointAt(0)!, joins = c === 0x200c || c === 0x200d, looks = c === 0xfe0e || c === 0xfe0f;
-        if (sign !== '\n' && sign !== '\t' && (never.test(sign) || (c & 0xfffe) === 0xfffe) && !(joins && before >= 0x590 && before !== 0x200c && before !== 0x200d) && !(looks && before !== 0xfe0e && before !== 0xfe0f && (before >= 0x2000 || /[#*0-9\xa9\xae]/.test(String.fromCodePoint(before))))) return true;
+        if (!(breaks && (sign === '\n' || sign === '\t')) && (never.test(sign) || (c & 0xfffe) === 0xfffe) && !(joins && before >= 0x590 && before !== 0x200c && before !== 0x200d) && !(looks && before !== 0xfe0e && before !== 0xfe0f && (before >= 0x2000 || /[#*0-9\xa9\xae]/.test(String.fromCodePoint(before))))) return true;
         before = c;
     }
     return false;

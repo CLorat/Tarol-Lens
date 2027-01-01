@@ -90,13 +90,15 @@ FAIL ReturnPricesTheRide, 24 ms
 
 * A formatted text (`FormattedText`) is its words: one paragraph. `startedFrom <- "81643a8cb1b8d458"` is the mark of the empty text; the mark of any other
   one can't be named, so write over a stored text only in a test that expects the refusal. Headings, lists and pictures are for a browser test.
+* A plan (`PlanSheets`) and a place (`PlaceOnPlan`) can't be given in a test, only `null`; nor can a test name one row of an entity. Test what is on no plan, and
+  the filters `placeOf` and `placeSheet`; leave placing to a browser test.
 * `from OtherTest` plays that test's steps first; `then emits Issued { … } -> bill` names the invoice for the steps after it.
 
 ## From a mistake to a test
 
 In `live`: do it by hand, open *Model test*, change what is wrong to what should have happened, *Save in the model*, *Play it*. It fails until the
 product is mended. The file is `scenarios/<name>.tarol` in the model's folder; run `tarol generate` after it, and commit both. A comment `// Here …`
-marks what the language can't say, and what a formatted text had besides its words. What follows from such a step is a comment too. After a test
+marks what the language can't say: a plan, a place, one row of an entity, and what a formatted text had besides its words. What follows from such a step is a comment too. After a test
 played, a recording starts `from` it.
 
 ## Windows in `live`
@@ -116,6 +118,7 @@ part back. The lens' first window stays open. A person's window is the product's
 | `nobody could read … 403` | the model's roles don't allow anybody of the test to read it |
 | *n changes not compared* in `live` | not a difference: it was there before the page was opened, or C# decides it. A test compares everything |
 | *not compared*: `whether the text may hold this heading is checked by the product` | no difference: the model's side checks plain paragraphs only |
+| *Only the product says*: `how large the picture of …` | no difference: the product reads the size from the uploaded file |
 | everybody on the stage is the same person | `page.as` is set, and the page doesn't read it: leave it out |
 | `The browser opened no window. …` | allow pop-ups for `lens.localhost` |
 | a test fails here and passes in .NET | what only the host has: sign-in, a policy, a reaction, a list, JSON, `KnownTargets`. Watch it with `live` |
