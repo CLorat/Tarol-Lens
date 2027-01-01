@@ -9,5 +9,6 @@ lang=../Tarol-Language version=$(sed -n 's|.*<TarolVersion>\(.*\)</TarolVersion>
 [ -d "$lang/packages/language/src/language/generated" ] || (cd "$lang" && npm run --silent langium:generate)
 [ -d node_modules ] || npm ci --silent --ignore-scripts --no-audit --no-fund
 node eng/pack.mjs
-dotnet build -v q --nologo demo/Rentals.Live
+# the example's own nuget.config asks GitHub Packages for Tarol, which needs a token: everything comes from nuget.org here
+dotnet build -v q --nologo demo/Rentals.Live -p:RestoreConfigFile="$PWD/nuget.config"
 (cd demo/rentals-ui && { [ -d node_modules ] || npm ci --silent --ignore-scripts --no-audit --no-fund; } && npx vite build --logLevel warn)
