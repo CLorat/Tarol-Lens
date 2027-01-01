@@ -9,9 +9,10 @@ import { signedIn } from './sign-in.js';
 // the host's one development tenant (DevSignIn), a cache key of the client
 const tenant = '0193f5a0-0000-7000-8000-000000000001';
 const who = signedIn(new URLSearchParams(location.search).get('as'));
+const token = () => `dev:${who.user}:${who.roles.join(',')}`;
 const client = createClient({
   baseUrl: '/api',
-  tokens: { token: () => `dev:${who.user}:${who.roles.join(',')}`, tenant: () => tenant },
+  tokens: { token, tenant: () => tenant },
 });
 const target = document.getElementById('app');
-if (target) mount(App, { target, props: { client, who } });
+if (target) mount(App, { target, props: { client, token, who } });

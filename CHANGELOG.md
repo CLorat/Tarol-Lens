@@ -5,6 +5,13 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 
 ## [Unreleased]
 
+## [0.8.0]
+
+The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
+A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs at least that one, whose reaction worker leaves out what is slow.
+
+### In 0.8.0-beta.17: formatted texts, and who did what at the same moment
+
 Built with Tarol `0.8.0-beta.17`.
 
 - Reads and plays models with `FormattedText`, `mark(…)` and `reads … at` a stored field. A model with `mark` stopped the lens.
@@ -22,11 +29,6 @@ Built with Tarol `0.8.0-beta.17`.
 - Two changes at the same moment keep their own events, also when both are about one thing and only one of them is saved. They could be swapped, which
   showed as a difference between product and model. They stand in the order in which they saw each other. On PostgreSQL a change could also be shown
   before its events were readable, and looked as if it had recorded nothing.
-
-## [0.8.0]
-
-The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
-A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs at least that one, whose reaction worker leaves out what is slow.
 
 ### In 0.8.0-beta.16: the new words of the language
 

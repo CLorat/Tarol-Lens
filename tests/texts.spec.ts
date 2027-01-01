@@ -35,3 +35,12 @@ test('what is typed into an editor of formatted text is an act, as in a field, w
     // an editor that can't be used while it saves was not emptied
     await editor.focus(); await page.evaluate(() => { document.querySelector('#editor')!.setAttribute('contenteditable', 'false'); return fetch('/api/repair-guides', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); }); await leave(); await page.waitForTimeout(300); expect(await since()).toHaveLength(2);
 });
+test('a text that a person types into the page’s own editor is recorded as words, with its looks said', async ({ page, lens: l }) => {
+    await page.request.post('/api/repair-guides', { headers: { authorization: 'Bearer dev:mo:mechanic' }, data: { title: 'True a wheel' } }); await l.recorded('Added');
+    const log = async () => await (await fetch(`${lens}/log`)).json() as { t: string; type?: string; stream?: string; data?: unknown; what?: string; value?: string; rich?: string }[], id = (await log()).findLast(m => m.t === 'event' && m.type?.endsWith('RepairGuide+Added'))!.stream!;
+    await page.goto(`/?as=mo:mechanic#/repair-guides/${id}`); await page.getByRole('button', { name: 'Actions', exact: true }).click(); await page.getByRole('menuitem', { name: /^Write/ }).click();
+    const dialog = page.getByRole('dialog'), editor = dialog.locator('[contenteditable="true"]').first(); await editor.click(); await page.keyboard.type('Spin it. '); await page.keyboard.press('Control+b'); await page.keyboard.type('Listen.');
+    await dialog.getByRole('button', { name: /^Write/ }).click(); await l.recorded('TextWritten');
+    expect(JSON.stringify((await log()).findLast(m => m.t === 'event' && m.type?.endsWith('+TextWritten'))!.data)).toContain('"text":"Listen.","bold":true');
+    await expect.poll(async () => (await log()).filter(m => m.t === 'act' && m.what === 'fill').map(m => [m.value, m.rich]).at(-1)).toEqual(['Spin it. Listen.', 'looks']);
+});
