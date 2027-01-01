@@ -53,6 +53,8 @@ test('a release whose version, notes or build do not fit is stopped', () => {
     try {
         for (const f of ['eng/release.mjs', 'package.json', 'package-lock.json', 'npm/package.json', 'npm/README.md', 'probe/Tarol.Lens/README.md', 'Directory.Build.props', 'CHANGELOG.md', ...['app', 'demo/rentals-ui'].flatMap(d => [`${d}/package.json`, `${d}/package-lock.json`])]) { mkdirSync(join(at, f, '..'), { recursive: true }); cpSync(f, join(at, f)); }
         mkdirSync(join(at, 'npm/dist')); writeFileSync(join(at, 'npm/dist/tarol-lens.js'), '');
+        // between a release of Tarol and the lens' own it is built with a version of its own (docs/release.md): what is checked here begins as a release is
+        release('set-version', version); for (const f of ['app', 'demo/rentals-ui'].map(d => join(at, d, 'package-lock.json'))) writeFileSync(f, readFileSync(f, 'utf8').replace(/("@clorat\/tarol-[a-z]+": ")[^"]+/g, `$1${version}`));
         assert.equal(release('check', version).code, 0, release('check', version).text);
         const other = release('check', '9.9.9'); assert.equal(other.code, 1);
         for (const says of ['npm/package.json: version', 'package-lock.json: version', 'TarolVersion', 'npm/README.md: tells to install', 'app/package.json: uses tarol-svelte', 'demo/rentals-ui/package-lock.json: uses tarol-svelte', 'CHANGELOG.md has no "## [9.9.9]"']) assert.ok(other.text.includes(says), `${says} is missing in ${other.text}`);

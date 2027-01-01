@@ -8,6 +8,7 @@
     <PackageReference Include="Tarol.Persistence.Npgsql" Version="$(TarolVersion)" />
     <PackageReference Include="Tarol.Queries.Npgsql" Version="$(TarolVersion)" />
     <PackageReference Include="Tarol.Files" Version="$(TarolVersion)" />
+    <PackageReference Include="Tarol.Files.Npgsql" Version="$(TarolVersion)" />
     <ProjectReference Include="$(TarolLanguage)/examples/rentals/net/Rentals/Rentals.csproj" />
   </ItemGroup>
 </Project>

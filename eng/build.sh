@@ -2,7 +2,7 @@
 # What the lens and its example need, from a fresh checkout. Tarol-Language is used from beside this folder, and cloned there when it is missing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-lang=../Tarol-Language version=$(node -p "require('./package.json').version")
+lang=../Tarol-Language version=$(sed -n 's|.*<TarolVersion>\(.*\)</TarolVersion>.*|\1|p' Directory.Build.props)
 # the lens bundles the language's sources, of the release it is built with
 [ -d "$lang" ] || git clone -q --depth 1 -c advice.detachedHead=false --branch "v$version" https://github.com/CLorat/Tarol-Language "$lang"
 [ -d "$lang/node_modules" ] || (cd "$lang" && npm ci --silent --ignore-scripts --no-audit --no-fund)
