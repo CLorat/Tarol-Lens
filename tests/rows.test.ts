@@ -61,6 +61,9 @@ test('a recorded test leaves out what asks about a place it can’t give, also w
     // where nothing asks, it goes on
     const loose = yard(await load('', t => t.replace(/ {2}guard found.*\n/, '').replace(/ {2}error NotPlaced.*\n/, ''))); loose.does('SeeScratch', { what: 'Left', spot: loose.at(loose.trailer, 1) }); loose.does('CheckTrailer', {}); assert.match(modelTest(loose.h.g, loose.h.read()), /given CheckTrailer on trailer/);
 });
+test('the inspector says that a place may be left out where it may', () => {
+    const all = (c: string) => words(yard().h.g, `cmd:Yard.${c}`, 'en').join(' '); assert.match(all('SeeScratch'), /Spot may be left out\. When it is given, refused unless spot is on a sheet of the plan of its home, as a place on this one\./); assert.match(all('MoveLamp'), /Refused unless spot is on a sheet of the plan of its bay\./); assert.doesNotMatch(all('MoveLamp'), /left out/);
+});
 test('as if offers a row’s place the plans of what its rows name', () => {
     const y = yard(); y.does('FitLamp', { name: 'A', bay: y.east }); y.does('MoveLamp', { lamp: y.row('A'), spot: y.at(y.east, 1) }); const steps = y.h.read(), e = steps.findLast(s => s.kind === 'event')!; assert.deepEqual(placesSeen(y.h.g, steps, e.m)['at']!.offers.map(o => [o.of, o.sheets[0]!.name]), [[y.h.guid(y.east), 'East side'], [y.h.guid(y.west), 'West side']]);
     // on another's sheets, the place is still this one's
