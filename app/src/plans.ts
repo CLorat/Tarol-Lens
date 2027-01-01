@@ -136,8 +136,8 @@ export function checkPlan(f: FieldIR, plan: Plan, stored: Plan | undefined, pict
         if (was && old.get(s.id)!.picture.id !== s.picture.id && !same(is, was)) return { refused: 'Plan.Proportions' };
         return s.picture.small && !small.has(`${s.picture.id} ${s.picture.small}`) ? { unknown: `whether the small picture of “${s.name}” shows the same only the product knows: it reads the file` } : {};
     };
-    for (const s of sheets) { const found = look(s); if (found.refused || found.unknown) return { plan: sized, found: { ...found, at: s } }; }
-    return { plan: sized, found: {} };
+    // the product looks at every sheet and says all it finds: what is wrong for certain counts before what nobody here knows
+    const all = sheets.map(s => ({ ...look(s), at: s })); return { plan: sized, found: all.find(x => x.refused) ?? all.find(x => x.unknown) ?? {} };
 }
 /** One of the things a place may be on, as it is now: its id, its sheets, and what a place calls its kind. */
 export interface PlanOf { of: string; plan?: Plan; kind?: string }
