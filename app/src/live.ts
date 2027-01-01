@@ -30,7 +30,7 @@ const values = (o: Record<string, unknown> | null | undefined) => Object.fromEnt
 export class Reader {
     steps: Step[] = []; stories: Story[] = []; stages: Stage[] = []; problems: string[] = []; systems: System[] = []; playing: Playing | undefined;
     private byName = new Map<string, string>(); private lists = new Map<string, string>(); private traces = new Map<string, number>(); private seenEvents = new Map<string, number>(); private acts = new Map<string, number>();
-    private loose: Msg[] = []; /** What each person is in the middle of; a test that plays has a line of its own. */ private open = new Map<string, Story>(); private calls = new Map<number, number>(); private asked = new Map<string, Msg>(); private wrote = new Set<string>(); private clicked = new Map<string, number>(); private ran = new Set<string>();
+    /** Events whose change hasn't ended yet, and the changes that have: the probe says which one recorded an event, where it knows. */ private loose: Msg[] = []; private ended = new Set<string>(); /** What each person is in the middle of; a test that plays has a line of its own. */ private open = new Map<string, Story>(); private calls = new Map<number, number>(); private asked = new Map<string, Msg>(); private wrote = new Set<string>(); private clicked = new Map<string, number>(); private ran = new Set<string>();
     constructor(readonly g: Graph, readonly routes: [string, string, string][]) {
         for (const [id, i] of g.items) if (/^(cmd|list|view):/.test(id)) { this.byName.set(i.name, id); if (id.startsWith('list:')) this.lists.set(kebab(i.name), id); }
     }
@@ -84,9 +84,9 @@ export class Reader {
                 const guard = c && c.x.guards.find(x => x.error.name === name), err = c ? c.c.errors.find(e => e.name === name) : undefined;
                 this.put({ when: +m.at, kind: 'refused', ...(ref ? { ref } : {}), title: err?.labels['en'] ?? code, sub: guard ? `refused by “${spaced(guard.name)}”` : `refused: ${code}`, ...(guard ? { rule: `g:${guard.name}` } : {}), story, lane: product, m });
             } else if (m['method'] === 'GET' && this.wrote.size && ref && q) this.put({ when: +m.at, kind: 'read', ref, title: this.g.items.get(ref)!.name, sub: q['by'] ? `${q['by']} reads${m['rows'] !== undefined ? ` ${m['rows']} row${m['rows'] === 1 ? '' : 's'}` : ' it'}` : m['rows'] !== undefined ? `the page shows ${m['rows']} row${m['rows'] === 1 ? '' : 's'}` : 'the page shows it', ms: m['ms'], story, lane: who, m });
-        } else if (m.t === 'event') this.loose.push(m);
+        } else if (m.t === 'event') this.loose.push(m['change'] && this.ended.has(m['change']) ? { ...m, change: null } : m);
         else if (m.t === 'span' && m['tags']['tarol.change']) {
-            const change = m['tags']['tarol.change'] as string, ref = this.byName.get(change), mine = this.loose; this.loose = [];
+            const change = m['tags']['tarol.change'] as string, ref = this.byName.get(change), mine = this.loose.filter(e => !e['change'] || e['change'] === m['span']); this.loose = this.loose.filter(e => !mine.includes(e)); this.ended.add(m['span']);
             // written by hand: the model doesn't name it, but maybe one of its commands records the same
             const like = ref ? undefined : mine.length ? this.g.records(mine.map(e => this.eventId(e['type']))) : undefined, named = ref ? this.g.items.get(ref)!.name : change;
             const cause = mine.map(e => this.seenEvents.get(e['causation'])).find(x => x !== undefined);

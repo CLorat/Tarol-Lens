@@ -140,6 +140,8 @@ class HeardStore(IAggregateStore inner, Stage stage) : IAggregateStore
 
     public async ValueTask<Result<GlobalPosition>> Append<T>(T aggregate, long expectedVersion, OperationContext context, Option<IdempotencyKey> key, CancellationToken cancellationToken) where T : AggregateRoot<T>, IAggregateRoot<T>
     {
+        // before the commit: its events may be read, and told, before this goes on
+        stage.Commits(aggregate.Id.Value, expectedVersion);
         var result = await inner.Append(aggregate, expectedVersion, context, key, cancellationToken);
         if (result.TryGetValue(out GlobalPosition position)) stage.Committed(position);
         return result;
