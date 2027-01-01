@@ -155,7 +155,8 @@ wrote it, and 17 run a command that only the product's own code or a timer runs,
 **It notices.** `tests/wrong.tarol` has a wrong expectation of each kind, fifteen in all, and each fails with what the product did:
 `Returned.amountDue is 6, the test expects 7`. **[verified]**
 
-**On PostgreSQL** the example gives the same result, also with three hosts on one server at once (`eng/test-postgres.sh`, 11 s each).
+**On PostgreSQL** the example gives the same result, also with three hosts on one server at once (`eng/test-postgres.sh`). Another
+transaction is open there nearly all the time, so every commit is readable a moment late, and a run takes under a minute instead of seconds.
 **[verified]** on PostgreSQL 16 and 17. The first try there failed up to 16 of the 39 tests, and the lens was wrong, not the product:
 
 * PostgreSQL's event feed shows a commit only once every older transaction is over, so that no reader skips one. The probe took "committed"
@@ -179,10 +180,13 @@ on PostgreSQL:
 * **`mark(text)`** is made as the product makes it. The field for it is filled with the mark of the stored text, as a page does it.
 * **What a text may hold** is asked of plain paragraphs: how long it is, characters nobody sees, a part that stands there twice; what was there before may
   stay. Whether a new heading, list, link or picture may stand there isn't guessed: in `live` such a refusal is among *not compared*, with the reason. The same goes for a command with `rules in code`. What a text leads to is looked up by `KnownTargets`, which is C#: the inspector lists it.
+* **Two people save one text at the same moment.** The one who was saved is named, and the other is shown after it, refused, even when they began first: the
+  probe says what each change had loaded when it decided. **[verified]** 25 times a run, with up to four people.
 * **What the product recorded it has checked**, so its texts are taken as they are, and everything else of the change is compared.
 * **In a test** a text is words, one paragraph (the .NET tests do the same). A recorded test says in a comment where the text had more than that. The mark
   of a text that was there can't be named in a test, because each run makes new ids: such a step becomes a comment.
-  `81643a8cb1b8d458` is the mark of the empty text and always the same.
+  `81643a8cb1b8d458` is the mark of the empty text and always the same. What follows from such a step (a later write to the same thing, a reaction to it)
+  becomes a comment too, because the test doesn't have what it follows from; the rest is recorded.
 * **An editor in the product's page** says no `change`, as a field does. What was typed is noted when somebody leaves it, or sends it from within. A recorded
   browser test types the words into it and says so; a chosen file is a comment, because the lens doesn't keep files.
 
@@ -250,7 +254,7 @@ The probe reads around these gaps; a tool people rely on should not.
 | Where | What | Now |
 |---|---|---|
 | Tarol-Net | the change's activity names its error code, stream and correlation id | the code comes from the answer in the browser; a refused reaction has none |
-| Tarol-Net | a change says which events it recorded | the probe notes at the commit which activity it belongs to; where it can't, they are matched by order |
+| Tarol-Net | a change says which events it recorded, and on which versions it decided | the probe notes at the store which activity loads and commits; where it can't, they are matched by order |
 | Tarol-Net | a projection's activity links to the events it read | put after the last event before it |
 | Tarol-Net | a way to attach that also works in Native AOT | `Tarol.Lens` is a startup hook, and Native AOT has none |
 | Tarol-Net | sign somebody in for development, on every host the same way | the probe wraps the authentication and the rules for actor and tenant |

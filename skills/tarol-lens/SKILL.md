@@ -96,7 +96,8 @@ FAIL ReturnPricesTheRide, 24 ms
 
 In `live`: do it by hand, open *Model test*, change what is wrong to what should have happened, *Save in the model*, *Play it*. It fails until the
 product is mended. The file is `scenarios/<name>.tarol` in the model's folder; run `tarol generate` after it, and commit both. A comment `// Here …`
-marks what the language can't say, and what a formatted text had besides its words. After a test played, a recording starts `from` it.
+marks what the language can't say, and what a formatted text had besides its words. What follows from such a step is a comment too. After a test
+played, a recording starts `from` it.
 
 ## Windows in `live`
 

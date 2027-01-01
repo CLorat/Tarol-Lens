@@ -17,9 +17,11 @@ Built with Tarol `0.8.0-beta.17`.
 - The inspector says what a text may hold, what of it is looked up in C# (`KnownTargets`), what a command reads through its aggregate, and that its
   pictures are kept.
 - Recorded tests: what was typed into an editor of formatted text is there as words. A chosen file is a comment now; it was a step that could not run. What a
-  test can't name (the mark of a stored text, looks) is a comment too.
-- Two changes at the same moment keep their own events. They could be swapped, which showed as a difference between product and model. On PostgreSQL a
-  change could also be shown before its events were readable, and looked as if it had recorded nothing.
+  test can't name (the mark of a stored text, looks) is a comment too. What follows from such a step is left out as well, and said: the test used to go on
+  as if it had happened, and then failed on a correct product.
+- Two changes at the same moment keep their own events, also when both are about one thing and only one of them is saved. They could be swapped, which
+  showed as a difference between product and model. They stand in the order in which they saw each other. On PostgreSQL a change could also be shown
+  before its events were readable, and looked as if it had recorded nothing.
 
 ## [0.8.0]
 
