@@ -5,16 +5,15 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { loadTexts } from '../../Tarol-Language/packages/language/src/index.ts';
 import type { TextRulesIR } from '../../Tarol-Language/packages/language/src/ir.ts';
-import { World, type Run, type Value } from '../app/src/interp.ts';
-import { compare, modelTest, Reader, type Msg } from '../app/src/live.ts';
-import { Graph, type Project } from '../app/src/model.ts';
+import { World, type Value } from '../app/src/interp.ts';
+import { compare, modelTest } from '../app/src/live.ts';
 import { checkText, emptyText, Formatted, marks, typed, type Part, type RawText } from '../app/src/texts.ts';
 import { words } from '../app/src/words.ts';
 import { show, testsOf } from '../server/player.ts';
-import { routesOf } from '../server/project.ts';
+import { graphOf, Told, type Said } from './told.ts';
 
 const text = readFileSync(`${process.cwd()}/tests/sheets.tarol`, 'utf8'), load = async (more = '') => { const r = await loadTexts([{ path: 'sheets.tarol', text: text + more }]); assert.deepEqual(r.diagnostics.filter(d => d.severity === 'error').map(d => d.message), []); return r.model; };
-const model = await load(), g = new Graph({ key: 'sheets', title: 'Sheets', model, files: [], at: {}, uses: [], steps: {}, coverage: { total: 0, pass: 0, code: 0, hits: {}, results: {} }, csharp: {} } as Project), routes = routesOf(model), sheets = model.contexts[0]!, command = (n: string) => sheets.commands.find(c => c.name === n)!;
+const model = await load(), g = graphOf(model, 'Sheets'), sheets = model.contexts[0]!, command = (n: string) => sheets.commands.find(c => c.name === n)!;
 const part = (id: string, s: string, x: Partial<Part> = {}): Part => ({ id, kind: 'paragraph', runs: [{ text: s }], ...x }), of = (...parts: Part[]) => new Formatted({ v: 1, parts });
 
 test('the sheets’ tests play in the browser: an absent text, an entity’s, one by another name, a read that names nothing', () => {
@@ -44,26 +43,9 @@ test('words say who decides what a text may hold, and only a command somebody se
 test('a test that fails says a text in its words', () => { assert.equal(show(typed('One.\nTwo.')), '“One.\nTwo.”'); });
 
 // ---- what the host tells ----
-type Said = { t: string; at: number | string; [k: string]: unknown };
-/** A host as the lens hears it: it does what the model does, and its changes end when the test says. */
-class Host {
-    readonly w = new World(model, {}); private ids = new Map<string, string>(); private n = 0; private at = 1_000_000;
-    private guid(of: string) { if (!this.ids.has(of)) this.ids.set(of, `00000000-0000-4000-8000-${String(this.ids.size + 1).padStart(12, '0')}`); return this.ids.get(of)!; }
-    private raw = (v: unknown): unknown => v instanceof Formatted ? v.raw : typeof v === 'string' && this.w.instances.has(v) ? this.guid(v) : v;
-    /** A request with its change, as four parts that may be told in another order. */
-    does(name: string, body: Record<string, unknown>, on?: string, o: { by?: string; start?: number; ms?: number; loaded?: number; run?: Run } = {}) {
-        const n = ++this.n, start = o.start ?? (this.at += 1000), ms = o.ms ?? 10, by = o.by ?? 'cleo', trace = n.toString(16).padStart(32, '0'), x = command(name), version = on ? this.w.facts.filter(f => f.stream === on).length : 0, reacts = o.run?.causedBy;
-        const run = o.run ?? this.w.exec('Sheets', name, body as Record<string, Value>, { user: by, ...(on ? { target: on } : {}) }), [method, route] = routes.find(r => r[2] === name) ?? [], path = route?.replace(/\{[^}]+\}/, on ? this.guid(on) : '');
-        const events: Said[] = run.facts.map((f, i) => ({ t: 'event', at: new Date(start).toISOString(), change: `span${n}`, id: this.guid(`event ${f.seq}`), stream: this.guid(f.stream), version: version + i + 1, type: `Sheets.${f.aggregate}+${f.entity ? `${f.entity}+` : ''}${f.event}`, data: Object.fromEntries(Object.entries(f.data).map(([k, v]) => [k, this.raw(v)])), who: reacts ? 'System:Reactions.CopySheet (for cleo)' : `User:${by}`, causation: reacts ? this.guid(`event ${reacts.seq}`) : null }));
-        const span: Said = { t: 'span', at: start, ms, span: `span${n}`, trace, now: new Date(start).toISOString(), loaded: on ? { [this.guid(on)]: o.loaded ?? version } : null, tags: { 'tarol.change': x.name, 'tarol.outcome': run.error ? 'conflict' : 'committed' } };
-        const request: Said = { t: 'request', at: start - 1, by, method, path, trace, body: Object.fromEntries(Object.entries(body).map(([k, v]) => [k, this.raw(v)])) }, response: Said = { t: 'response', at: start + ms, by, method, path, trace, status: run.error ? 409 : 204, ms, code: run.error ? `Sheet.${run.error.name}` : undefined };
-        return { run, request: reacts ? [] : [request], events, span: [span], response: reacts ? [] : [response] };
-    }
-    /** One after another: each is told before the next begins. */
-    all(...a: Parameters<Host['does']>) { const d = this.does(...a); this.told.push(...d.request, ...d.events, ...d.span, ...d.response); return d.run; }
+class Host extends Told {
+    constructor() { super(model); }
     copies() { const run = this.w.next('CopySheet')!; return this.all('CopySheet', {}, undefined, { run }); }
-    told: Said[] = [];
-    read(told = this.told) { const r = new Reader(g, routes); told.forEach((m, i) => { r.add({ n: i + 1, s: i, ...m } as Msg); }); return r.steps.sort((a, b) => a.when - b.when); }
 }
 const line = (id: string, s: string) => ({ v: 1, parts: [part(id, s)] }) as RawText, mark = (t: RawText) => new Formatted(t).mark;
 
