@@ -16,12 +16,13 @@ test('ada rents, sam takes it back, the payment service collects', async ({ page
     // each stays who they are, side by side
     await expect(of('ada').locator('.who')).toHaveText('ada'); await expect(of('sam').locator('.who')).toHaveText('sam');
     await of('ada').getByRole('button', { name: 'Start rental', exact: true }).click(); const d = of('ada').getByRole('dialog'); await d.getByRole('textbox', { name: /^Bike/ }).fill(bike); await d.getByRole('button', { name: 'Start rental', exact: true }).click(); await l.recorded('Started'); await l.later(2);
-    await of('sam').getByRole('button', { name: 'Menu' }).click(); await of('sam').getByRole('link', { name: 'Station' }).click(); await of('sam').getByRole('row').filter({ hasText: bike }).getByRole('link', { name: 'ada' }).click();
+    await of('sam').getByRole('button', { name: 'Menu' }).click(); await of('sam').getByRole('link', { name: 'Station', exact: true }).click(); await of('sam').getByRole('row').filter({ hasText: bike }).getByRole('link', { name: 'ada' }).click();
     await of('sam').getByRole('button', { name: 'Actions' }).click(); await of('sam').getByRole('menuitem', { name: 'Return bike' }).click(); await of('sam').getByRole('dialog').getByRole('button', { name: 'Return bike', exact: true }).click(); await l.recorded('Returned');
     const all = await log(); expect(all.findLast(m => m.t === 'event' && String(m['type']).endsWith('+Returned'))!['who']).toBe('User:sam'); expect(new Set(all.filter(m => m.t === 'act' && m['by']).map(m => m['by']))).toEqual(new Set(['ada', 'sam']));
     await l.run('IssueInvoice'); await l.recorded('Issued'); await l.run('effect:collect-payment'); await l.asked('payments', 'Collect a payment');
     // the call waits for the hand, and says so where it can be answered
-    await page.getByRole('button', { name: 'Answer it' }).click(); await expect(cast.getByLabel('1 waiting')).toBeVisible();
+    // (sam's page may still read after that, and the picture goes on with it)
+    await page.locator('footer ol button', { hasText: 'Collect a payment' }).last().click(); await page.getByRole('button', { name: 'Answer it' }).click(); await expect(cast.getByLabel('1 waiting')).toBeVisible();
     // the newest call: tests before this one have left calls of their own
     const pay = page.locator('.outside > ul > li').first(); await expect(pay).toContainText('amount 6'); await pay.getByRole('button', { name: 'Accepted', exact: true }).click(); await expect(pay).toContainText('Answered “Accepted”');
     await pay.getByRole('button', { name: 'Send “Paid”' }).click(); await l.recorded('Settled'); await expect(pay.locator('.sent li').first()).toContainText('taken');
