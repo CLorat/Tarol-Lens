@@ -122,7 +122,7 @@ test('a text with pictures goes through the probe: kept by its event, compared w
 test('changes at the same moment keep their own events', async () => {
     const from = stage.log.at(-1)!.n, titles = Array.from({ length: 12 }, (_, i) => `Guide ${i}`); await Promise.all(titles.map(title => ask('POST', '/repair-guides', { title }))); await settled();
     const { g, steps } = read(from), pairs = steps.filter(s => s.kind === 'command').map(c => [steps.find(a => a.kind === 'ask' && a.m['trace'] === c.m['trace'])!.m['body'].title, ...steps.filter(e => e.of === c.m.n).map(e => e.values!['title'])]);
-    assert.equal(pairs.length, 12); for (const p of pairs) assert.deepEqual(p, [p[0], p[0]]); assert.deepEqual(compare(g, steps, standIns), { same: 12, of: 12, differs: [], left: [] });
+    assert.equal(pairs.length, 12); for (const p of pairs) assert.deepEqual(p, [p[0], p[0]]); assert.deepEqual(compare(g, steps, standIns), { same: 12, of: 12, differs: [], left: [], told: [] });
 });
 test('several people save one text at the same moment: the one who did is named, and the others are refused after it', async () => {
     const from = stage.log.at(-1)!.n, people = ['mo', 'lea', 'kim', 'ove'], rounds: { id: string; saved: string[]; refused: string[] }[] = [];

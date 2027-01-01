@@ -92,7 +92,7 @@ test('a text that was fired as if is in the recorded test as its words', () => {
 test('an event that comes after its change has ended still is that one’s', () => {
     const h = new Host(), sheet = h.all('StartSheet', { title: 'A' }).target!, mo = h.does('WriteSheet', { front: line('aaaaaa', 'One.'), back: null, startedFrom: emptyText.mark }, sheet, { by: 'mo' }), lea = h.does('StartSheet', { title: 'B' }, undefined, { by: 'lea' });
     const steps = h.read([...h.told, ...mo.request, ...mo.span, ...mo.response, ...lea.request, ...mo.events, ...lea.events, ...lea.span, ...lea.response]), own = (by: string) => { const c = steps.find(s => s.kind === 'command' && s.m['trace'] === (by === 'mo' ? mo : lea).span[0]!['trace'])!; return [c.sub, ...steps.filter(s => s.of === c.m.n).map(s => s.title)]; };
-    assert.deepEqual([own('mo'), own('lea')], [['by mo', 'Written'], ['by lea', 'Started']]); assert.deepEqual(compare(g, steps, {}), { same: 3, of: 3, differs: [], left: [] });
+    assert.deepEqual([own('mo'), own('lea')], [['by mo', 'Written'], ['by lea', 'Started']]); assert.deepEqual(compare(g, steps, {}), { same: 3, of: 3, differs: [], left: [], told: [] });
 });
 test('changes at the same moment stand in the order they saw each other, however they began, ended and were told', () => {
     const inOrder = (told: (d: Record<'mo' | 'lea', ReturnType<Host['does']>>) => Said[], times: { mo: object; lea: object }, second: RawText = { v: 1, parts: [] }) => {

@@ -4,12 +4,12 @@
     import { SplitPane, Undock } from '@clorat/tarol-design';
     import Canvas from '../Canvas.svelte';
     import NodeCard from '../NodeCard.svelte';
-    import type { Graph } from '../model';
+    import { eventId, type Graph } from '../model';
     import { flowPicture, type Card, type Picture } from '../scenes';
     import { domain, onStage, type OnStage } from '../people';
     import Lanes from '../Lanes.svelte';
     import Outside from '../Outside.svelte';
-    import { Reader, compare, contextOf, modelTest, browserTest, type Msg, type System, type Played, type Playing as PlayingTest, type Stage, type Step } from '../live';
+    import { Reader, compare, contextOf, modelTest, browserTest, placesSeen, type Msg, type System, type Played, type Playing as PlayingTest, type Stage, type Step } from '../live';
     import StageBar from '../StageBar.svelte';
     import Tray from '../Tray.svelte';
     import Fire from '../Fire.svelte';
@@ -170,7 +170,7 @@
     {#if now}{#key now.key}<div class="say {now.kind}"><b>{now.title}</b><span>{now.sub}</span>{#if now.ms}<time>{now.ms < 10 ? now.ms.toFixed(1) : Math.round(now.ms)} ms</time>{/if}
         {#if event && (!playing || shown === all.length)}<span class="fires"><button onclick={() => { ask({ what: 'again', event: event['id'] }); }}>Deliver again</button><button onclick={() => { firing = event; if (!alone) tab = null; }}>As if …</button></span>{/if}
         {#if mode === 'live' && now.kind === 'call' && outside.some(s => s.calls.some(c => c.waits && c.n === now.m['call']))}<span class="fires"><button onclick={() => { show(`~${now.m['system']}`); }}>Answer it</button></span>{/if}</div>{/key}{/if}
-    {#if firing}{#key firing['id']}<Fire event={firing} title={String(firing['type']).split(/[.+]/).at(-1)!} texts={Object.fromEntries(g.events.get(`evt:${String(firing['type']).replaceAll('+', '.')}`)?.e.fields.filter(f => isTextType(f.type)).map(f => [f.name, f.type.optional === true]) ?? [])} {ask} close={() => { firing = null; }} />{/key}{/if}
+    {#if firing}{#key firing['id']}<Fire event={firing} title={String(firing['type']).split(/[.+]/).at(-1)!} texts={Object.fromEntries(g.events.get(eventId(g.p.model.contexts, firing['type']))?.e.fields.filter(f => isTextType(f.type)).map(f => [f.name, f.type.optional === true]) ?? [])} places={placesSeen(g, all, firing)} {ask} close={() => { firing = null; }} />{/key}{/if}
 </div>{#if alone}{@render details()}{/if}</div>{/snippet}
 {#if mode === 'none'}<p class="empty">{g.p.title} doesn’t run here. Start it beside its model with <code>tarol-lens live</code>.</p>
 {:else}<div class="live whole">
@@ -195,6 +195,7 @@
             <select aria-label="Speed" bind:value={speed}><option value={0.5}>½×</option><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></select>
             {#if mode === 'live'}<button onclick={clear}>Clear</button>{:else}<span class="tag">Recording of a real run</span>{/if}
             <button class:on={tab === 'model'} disabled={!shown} onclick={() => { tab = tab === 'model' ? null : 'model'; }}>Model test</button><button class:on={tab === 'browser'} disabled={!shown} onclick={() => { tab = tab === 'browser' ? null : 'browser'; }}>Browser test</button>{#if !out['timeline']}<Out of="Timeline" text="Timeline" onclick={() => { undock('timeline'); }} />{/if}
+            {#if verdict?.told.length}<span class="left" title={verdict.told.join('\n')}>Only the product says: {verdict.told[0]}{verdict.told.length > 1 ? ' …' : ''}</span>{/if}
             {#if verdict?.left.length}<span class="left" title={verdict.left.join('\n')}>{verdict.left.length} change{verdict.left.length > 1 ? 's' : ''} not compared. {verdict.left[0]}{verdict.left.length > 1 ? ' …' : ''}</span>{/if}
                 {#if verdict?.of}<span class="agree" class:no={verdict.differs.length} title={verdict.differs.join('\n')}>{verdict.differs.length ? verdict.differs[0] : `Product and model agree: ${verdict.same} of ${verdict.of}`}</span>{/if}</div>
         <Undock title="Timeline · Tarol Lens" width={1500} height={340} bind:this={parts['timeline']} bind:undocked={out['timeline']} away={nothing} onblocked={blocked}>{#snippet children(alone)}<div class="piece line" class:live={alone}><Lanes {all} {stories} {shown} {names} pick={i => { shown = i; playing = false; }} /></div>{/snippet}</Undock>
