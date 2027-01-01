@@ -4,9 +4,16 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import type { ServerResponse } from 'node:http';
 import { exprText, loadTexts, typeText, type ModelIR } from '../../Tarol-Language/packages/language/src/index.ts';
+import type { FieldIR } from '../../Tarol-Language/packages/language/src/ir.ts';
 
 const git = (repo: string, ...a: string[]) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8', maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'ignore'] });
 
+/** What a field allows beside its type: of a text, a plan, a place. */
+function rules(f: FieldIR): string {
+    if (f.text) return ` (${f.text === 'code' ? 'rules in code' : Object.entries(f.text).map(([k, v]) => v === true ? k : `${k} ${Array.isArray(v) ? v.join(', ') : v}`).join(', ')})`;
+    if (f.plan?.max !== undefined) return ` (max ${f.plan.max})`;
+    return f.place === 'code' ? ' (rules in code)' : f.place ? ` (on ${f.place.map(t => [t.path.join('.') || 'this', ...(t.sheets.path.length || !t.path.length ? [`with ${[...t.sheets.path, t.sheets.field].join('.')}`] : [])].join(' ')).join(', ')})` : '';
+}
 /** The model as flat parts: what a change of it is made of. */
 function parts(m: ModelIR): Map<string, { of: string, what: string, text: string }> {
     const p = new Map<string, { of: string, what: string, text: string }>();
@@ -15,7 +22,8 @@ function parts(m: ModelIR): Map<string, { of: string, what: string, text: string
         for (const a of c.aggregates) {
             const id = `agg:${c.name}.${a.name}`;
             add(id, 'aggregate', '');
-            a.fields.forEach(f => add(id, 'field', f.name, typeText(f.type) + (f.pii ? ' pii' : '')));
+            a.fields.forEach(f => add(id, 'field', f.name, typeText(f.type) + rules(f) + (f.pii ? ' pii' : '')));
+            a.entities.forEach(e => { e.fields.forEach(f => add(id, 'field', `${e.collection}.${f.name}`, typeText(f.type) + rules(f) + (f.pii ? ' pii' : ''))); });
             a.derived.forEach(f => add(id, 'derived', f.name, `${typeText(f.type)} = ${exprText(f.value)}`));
             a.states.forEach(s => add(id, 'state', s.name));
             a.unique.forEach(u => add(id, 'unique', u.fields.join(', ')));

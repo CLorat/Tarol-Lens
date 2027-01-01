@@ -2,7 +2,10 @@
 // when ConnectionStrings__Rentals names an empty database (eng/test-postgres.sh).
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deflateSync, crc32 } from 'node:zlib';
 import { loadFolder, loadTexts } from '../../Tarol-Language/packages/language/src/index.ts';
@@ -14,6 +17,7 @@ import { checkPlace, checkPlan, depthOf, isPlace, isPlan, namedSheets, Place, Pl
 import { flowPicture } from '../app/src/scenes.ts';
 import { standIns } from '../app/src/standins.ts';
 import { smells, words } from '../app/src/words.ts';
+import { changesOf } from '../server/history.ts';
 import { Play, testsOf } from '../server/player.ts';
 import { attached, freePort, Running } from '../server/product.ts';
 import { routesOf } from '../server/project.ts';
@@ -129,6 +133,15 @@ test('a recorded browser test points where somebody pointed, and says what it ca
     const line = (m: object) => browserTest([{ kind: 'act', title: '', when: 0, story: 1, m: { n: 1, t: 'act', role: 'application', name: 'Place for Pump', at: 0, ...m } } as never], '/'), at = 'await page.getByRole("application", { name: "Place for Pump", exact: true })';
     assert.ok(line({ what: 'point', spot: [120, 80] }).includes(`  ${at}.click({ position: { x: 120, y: 80 } });`)); assert.ok(line({ what: 'key', value: 'ArrowLeft', times: 3 }).includes(`  for (let n = 0; n < 3; n++) ${at}.press("ArrowLeft");`)); assert.ok(line({ what: 'key', value: 'Enter', times: 1 }).includes(`  ${at}.press("Enter");`));
     const moved = line({ what: 'moves' }); assert.match(moved, /\/\/ Here somebody moved what is in "Place for Pump", by dragging or with the wheel: the lens can't do that again/); assert.doesNotMatch(moved, /getByRole/); assert.ok(line({ what: 'click', role: 'summary', name: 'Not placed yet 2' }).includes('page.locator(\'summary\', { hasText: "Not placed yet 2" }).click();'));
+});
+
+test('Changes says another rule of a plan, a place and a text', async () => {
+    const at = mkdtempSync(join(tmpdir(), 'lens-plans-')), git = (...a: string[]) => execFileSync('git', ['-C', at, '-c', 'user.name=lens', '-c', 'user.email=lens@localhost', ...a]), version = (subject: string, change: (t: string) => string) => { for (const f of files) writeFileSync(join(at, basename(f.path)), change(f.text)); git('add', '-A'); git('commit', '-q', '-m', subject); };
+    try {
+        git('init', '-q'); version('first', t => t); version('second', t => t.replace('PlanSheets? (max 12)', 'PlanSheets? (max 5)').replace('on area, area.station', 'on area.station, area').replace('max 5000', 'max 4000'));
+        const said: string[] = []; for await (const l of changesOf(at)) if ('changes' in l) said.push(...l.changes.map(c => `${c.kind} ${c.what}: ${c.from} → ${c.to}`));
+        assert.deepEqual(said.filter(s => !/max 4000/.test(s)).sort(), ['~ field place: PlaceOnPlan? (on area, area.station) → PlaceOnPlan? (on area.station, area)', '~ field plan: PlanSheets? (max 12) → PlanSheets? (max 5)']); assert.equal(said.length, 3);
+    } finally { rmSync(at, { recursive: true, force: true }); }
 });
 
 // ---- on the product ----
