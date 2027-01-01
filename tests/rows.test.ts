@@ -34,6 +34,26 @@ test('a row’s place is on the plan of what the row names, and its event change
     assert.equal(does('MoveLamp', { lamp: row('A'), spot: at(y.east, 1, 3) }), 'Moved'); assert.deepEqual(y.on(), [['A', 3], ['B', 7]]); assert.equal(does('TakeLampOff', { lamp: row('A') }), 'Moved'); assert.deepEqual(y.on(), [['A', null], ['B', 7]]);
     const steps = y.h.read(); assert.deepEqual(compare(y.h.g, steps, {}).differs, []);
 });
+test('what a command needs and doesn’t get is refused, and changes nothing', () => {
+    const y = yard(), { does, row, at } = y; does('FitLamp', { name: 'A', bay: y.east }); does('MoveLamp', { lamp: row('A'), spot: at(y.east, 1, 3) });
+    for (const spot of [{ spot: null }, {}]) assert.equal(does('MoveLamp', { lamp: row('A'), ...spot }), 'Required'); assert.deepEqual(y.on(), [['A', 3]], 'an empty place takes nothing off'); assert.equal(y.h.w.exec('Yard', 'DrawBay', { plan: null }, { target: y.east }).error?.code, 'Required'); assert.equal(y.h.w.exec('Yard', 'OpenBay', {}).error?.code, 'Required');
+    // who may not is told that first, and what may be left out is left out
+    assert.equal(y.h.w.exec('Yard', 'OpenBay', {}, { claims: ['nobody'] }).error?.code, 'Auth.Forbidden'); assert.equal(does('FitLamp', { name: 'B', bay: y.east }), 'Fitted'); const no = y.h.w.exec('Yard', 'MoveLamp', { lamp: row('A') }, { target: y.trailer }); assert.deepEqual(no.checks.map(c => [c.kind, c.name, c.ok]), [['required', 'spot', false]]);
+});
+test('the product’s refusal of something missing is the model’s, and what comes after it is compared as it was', async () => {
+    const y = yard(), { does, row, at } = y; does('FitLamp', { name: 'A', bay: y.east }); does('MoveLamp', { lamp: row('A'), spot: at(y.east, 1, 3) }); does('MoveLamp', { lamp: row('A'), spot: null }); Object.assign(y.h.told.at(-1)!, { code: 'Required', status: 400, detail: { errors: { spot: ['Required'] } } }); does('TakeLampOff', { lamp: row('A') });
+    const long = y.h.does('OpenBay', { name: 'x' }); long.request[0]!['body'] = { name: 'A name that is much too long' }; y.h.told.push(...long.request, { ...long.response[0]!, status: 400, code: 'Length', detail: { errors: { name: ['Length'] } } }); y.h.all('OpenBay', { name: 'South' });
+    const steps = y.h.read(), v = compare(y.h.g, steps, {}); assert.deepEqual([v.differs, v.left, v.same], [[], [], v.of]);
+    const recorded = modelTest(y.h.g, steps); assert.match(recorded, /\/\/ Here cleo ran MoveLamp on trailer, refused with Required: what it was given is refused before anything is asked \(Required in spot\)/); assert.match(recorded, /\/\/ Here cleo ran OpenBay, refused with Length: what it was given is refused before anything is asked \(Length in name\)/); assert.match(recorded, /given OpenBay \{ name <- "South" \}/);
+    const again = await load(`\n${recorded}`), [t] = testsOf(again, ['Recorded']); assert.deepEqual(new World(again, {}).test(t!.context, t!.test), { ok: true });
+    // a request whose body the lens couldn't read isn't told that something is missing
+    const z = yard(); z.does('CheckTrailer', {}); z.does('FitLamp', { name: 'A', bay: z.east }); z.does('MoveLamp', { lamp: z.row('A'), spot: z.at(z.west, 2) }); const q = z.h.told.findLast(m => m.t === 'request')!; q['body'] = null; assert.ok(!compare(z.h.g, z.h.read(), {}).differs.join().includes('Required'));
+});
+test('what the product refused never happened, also where the model allows it', () => {
+    const y = yard(), { does, row, at } = y; does('FitLamp', { name: 'A', bay: y.east }); does('MoveLamp', { lamp: row('A'), spot: at(y.east, 1, 3) }); const was = y.h.w.snapshot(), no = y.h.does('TakeLampOff', { lamp: row('A') }, y.trailer); y.h.w.restore(was);
+    y.h.told.push(...no.request, { ...no.span[0]!, tags: { 'tarol.change': 'TakeLampOff', 'tarol.outcome': 'conflict' } }, { ...no.response[0]!, status: 409, code: 'Trailer.Locked' }); does('TakeLampOff', { lamp: row('A') });
+    assert.deepEqual(compare(y.h.g, y.h.read(), {}).differs, ['TakeLampOff: the product refuses (Trailer.Locked), the model allows it'], 'what comes after it is no second difference');
+});
 test('a recorded test leaves out what asks about a place it can’t give, also when only a guard does', async () => {
     const y = yard(); y.does('SeeScratch', { what: 'Left', spot: y.at(y.trailer, 1) }); assert.equal(y.does('CheckTrailer', {}), 'Checked'); y.h.all('OpenBay', { name: 'South' });
     const recorded = modelTest(y.h.g, y.h.read()); assert.match(recorded, /\/\/ It had a spot \(on “East side”, [^)]+\): a test can't give one yet, so here it has none\.\n {2}given SeeScratch \{ what <- "Left" \} on trailer/); assert.match(recorded, /\/\/ Here cleo ran CheckTrailer on trailer: it follows from what is only a comment above/); assert.match(recorded, /given OpenBay \{ name <- "South" \}/);

@@ -21,7 +21,7 @@ type Rec = { [k: string]: Value };
 
 export interface Instance { id: string; ctx: string; type: string; state: string | null; fields: Rec; version: number }
 export interface Fact { seq: number; at: number; ctx: string; aggregate: string; entity?: string; event: string; stream: string; /** The entity it is about, by its id. */ item?: string; data: Rec; by: string; cause?: number; from?: string | null; to?: string | null }
-export interface Check { kind: 'frozen' | 'skip' | 'transition' | 'let' | 'guard' | 'text' | 'plan' | 'place' | 'when' | 'unique' | 'invariant' | 'access'; name: string; ok: boolean; expr?: ExprIR; note?: string; value?: Value; error?: string }
+export interface Check { kind: 'required' | 'frozen' | 'skip' | 'transition' | 'let' | 'guard' | 'text' | 'plan' | 'place' | 'when' | 'unique' | 'invariant' | 'access'; name: string; ok: boolean; expr?: ExprIR; note?: string; value?: Value; error?: string }
 export interface Run {
     ctx: string; command: string; user: string; at: number; input: Rec; target?: string; created?: string;
     checks: Check[]; facts: Fact[]; error?: { name: string; code: string }; skipped?: boolean; causedBy?: Fact; pending: Pending[];
@@ -328,7 +328,7 @@ export class World {
         for (const e of a.entities) fields[e.collection] = [];
         return { id: `${a.name}#${n}`, ctx, type: a.name, state: a.states.find(s => s.initial)?.name ?? null, fields, version: 0 };
     }
-    exec(ctx: string, name: string, given: Rec, o: { user?: string; target?: string; cause?: Fact; /** What they may is decided by these roles; without them nobody asks. */ claims?: string[] } = {}): Run {
+    exec(ctx: string, name: string, given: Rec, o: { user?: string; target?: string; cause?: Fact; /** What they may is decided by these roles; without them nobody asks. */ claims?: string[]; /** Not all of what was given is known: what is missing isn't asked. */ partly?: boolean } = {}): Run {
         const c = this.ctx(ctx), cmd = this.command(ctx, name), a = this.agg(ctx, cmd.aggregate), user = o.user ?? 'system';
         const input: Rec = {};
         for (const f of cmd.inputs) { const v = given[f.name] ?? (f.type.kind === 'list' && !f.type.optional ? [] : null); input[f.name] = asInput(f.type, v); }
@@ -338,6 +338,9 @@ export class World {
         try {
             if (cmd.inCode || cmd.does || cmd.loads) throw new NeedsCode(`${name} is implemented in C#`);
             if (o.claims) this.allow(c, name, o.claims);
+            // refused before anything is read: an empty place is no way to take something off. What a reaction gives, the model has checked
+            const empty = o.cause || o.partly || this.taken ? undefined : cmd.inputs.find(f => !f.type.optional && f.type.kind !== 'list' && input[f.name] === null);
+            if (empty) { check('required', empty.name, false, { error: 'Required', note: `${empty.name} is given` }); throw new Refused('Required', 'Required'); }
             const names = new Map<string, Value>([['input', input]]);
             const reads = new Map<string, Instance | null>();
             const read = (r: ReadIR, of?: Instance) => {

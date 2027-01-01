@@ -223,6 +223,10 @@ const askOf = (steps: Step[], s: Step) => steps.find(a => a.kind === 'ask' && a.
 const changed = (was: Record<string, unknown>, is: Record<string, unknown>) => Object.entries(is).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k]));
 /** The same refusal. A name both have is enough, but what is not there has to be the same thing. */
 const sameCode = (e: { name: string; code: string }, code: string) => e.code === code || e.name.split('.').at(-1) === code.split('.').at(-1) && !/NotFound$/.test(code);
+/** Every code of a refusal: an answer about several inputs, or several sheets of a plan, has more than one. */
+const codesOf = (refusal: Step) => [String(refusal.m['code'] ?? ''), ...Object.values((refusal.m['detail']?.errors ?? {}) as Record<string, unknown>).flat().map(String)];
+/** What an input may not be by itself, refused before anything is asked: `Required in name`. The codes of a model, of texts, plans and files have a dot. */
+const wrongInputs = (refusal: Step | undefined) => Object.entries((refusal?.m['detail']?.errors ?? {}) as Record<string, unknown>).flatMap(([k, v]) => [v].flat().map(String).filter(y => !y.includes('.')).map(y => `${y} in ${k || 'the request'}`));
 /** How large the pictures are that the product recorded, by their id. */
 const sizes = (events: Step[]) => new Map(events.flatMap(e => Object.values(e.m['data'] as object).filter(isPlan)).flatMap((p: RawPlan) => p.sheets).flatMap(s => s.picture.width && s.picture.height ? [[s.picture.id.toLowerCase(), { width: s.picture.width, height: s.picture.height }] as const] : []));
 /** The sheets of an event that show a picture which its thing hadn't before, by their names. */
@@ -273,9 +277,10 @@ export function compare(g: Graph, steps: Step[], standIns: StandIns, people: Rec
             w.taken = real.length > 0 && !refusal; // what the product recorded it has checked: what a text may hold, and what it leads to
             // how large a new picture is stands in its file, so that is taken from what the product recorded, and said
             w.pictures = refusal ? new Map() : sizes(real);
-            const body = { ...(ask?.m['body']?.input ?? ask?.m['body'] ?? {}), ...inPath(x, ask?.m['path']) } as Record<string, Value>, target = real[0] ? ids.get(real[0].m['stream']) : ids.get(/[0-9a-f-]{36}/.exec(ask?.m['path'] ?? '')?.[0] ?? '');
-            const run = s.kind === 'react' ? w.next(x.name) : w.exec(c.name, x.name, mineAll(body), { user: who, ...(target ? { target } : {}), ...(claims ? { claims } : {}) });
-            if (refusal || !real.length) { if (run?.error && (!refusal || sameCode(run.error, code))) same++; else if (!run?.facts.length && !refusal) same++; else differs.push(`${x.name}: the product refuses (${refusal?.m['code'] ?? 'nothing recorded'}), the model ${run?.error ? `says ${run.error.name}` : 'allows it'}`); }
+            const sent = ask?.m['body']?.input ?? ask?.m['body'], body = { ...(sent ?? {}), ...inPath(x, ask?.m['path']) } as Record<string, Value>, target = real[0] ? ids.get(real[0].m['stream']) : ids.get(/[0-9a-f-]{36}/.exec(ask?.m['path'] ?? '')?.[0] ?? '');
+            const was = refusal && s.kind !== 'react' ? w.snapshot() : undefined, run = s.kind === 'react' ? w.next(x.name) : w.exec(c.name, x.name, mineAll(body), { user: who, ...(target ? { target } : {}), ...(claims ? { claims } : {}), ...(typeof sent === 'object' && sent !== null ? {} : { partly: true }) });
+            if (was && !run?.error) w.restore(was); // it didn't happen
+            if (refusal || !real.length) { if (run?.error && (!refusal || codesOf(refusal).some(y => sameCode(run.error!, y)))) same++; else if (!run?.facts.length && !refusal) same++; else differs.push(`${x.name}: the product refuses (${refusal?.m['code'] ?? 'nothing recorded'}), the model ${run?.error ? `says ${run.error.name}` : 'allows it'}`); }
             else if (run?.target) ids.set(real[0]!.m['stream'], run.target);
             for (const e of refusal ? [] : real) {
                 const f = run?.facts.find(y => y.event === e.title); if (!f) { differs.push(`${x.name}: the model does not record ${e.title}${run?.error ? ` (${run.error.name})` : ''}`); continue; }
@@ -286,6 +291,7 @@ export function compare(g: Graph, steps: Step[], standIns: StandIns, people: Rec
                 if (bad.length) differs.push(`${e.title}: ${bad.map(([k, v]) => `${k} is ${show(v)}, the model says ${String(f.data[k] ?? '–')}`).join('; ')}`); else same++;
             }
             const before = differs.length ? unseen(run) : undefined, key = refusal && !run?.error && s.i === undefined && a.unique.find(u => u.error.name === code.split('.').at(-1));
+            const own = differs.length && !run?.error ? wrongInputs(refusal) : []; if (own.length) { leave(`${own.join(', ')}: what one value may be the lens doesn’t check`); continue; }
             if (before) { leave(before); continue; }
             if (key && differs.length) { leave(`its ${key.fields.join(', ')} may be taken since before`); continue; }
         } catch (e) { if (e instanceof NeedsCode) { leave(e.message); continue; } differs.push(`${x.name}: ${(e as Error).message}`); }
@@ -329,6 +335,8 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
         const binds = x.kind === 'create' && real.length ? nameFor(a.name, taken) : undefined, on = stream && bound.get(stream);
         if (x.kind === 'change' && stream && !on && !a.perTenant) { out.push(`  // Here ${who} ran ${x.name} on ${unknown(a)}${refusal ? `, refused with ${refusal.m['code']}` : ''}: the language can't name it yet.`); lose(real); return; }
         const code = String(refusal?.m['code'] ?? ''), name = code.split('.').at(-1)!, started = marks(x, a), here = (why: string, all = true) => { out.push(`  // Here ${who} ran ${x.name}${on ? ` on ${on}` : ''}${refusal ? `, refused with ${code}` : ''}: ${why}`); if (all) lose(real); else differ(real); };
+        // what an input may not be was refused before anything was asked, and the language refuses the same in a test
+        const wrong = wrongInputs(refusal); if (wrong.length) { here(`what it was given is refused before anything is asked (${wrong.join(', ')}), and a test can't give that.`); return; }
         // a test has no word for a plan, a place or one row of an entity: what doesn't ask about them goes on
         const must = drawn.find(([k]) => !x.inputs.find(i => i.name === k)?.type.optional || /^(Plan|Place)\./.test(code)); if (must) { here(`it was given ${isPlan(must[1]) ? `a plan (${planWords(must[1])})` : `a place (${sheets.words(must[1] as RawPlace)})`}, and a test can't give one yet.`, false); return; }
         const row = [...rowInputs(a, x).values()][0]; if (row) { here(`it is about one ${row.name} of it, and the language can't name one yet.`, false); return; }
