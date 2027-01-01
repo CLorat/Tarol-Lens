@@ -116,7 +116,7 @@ class HeldFeed(IEventFeed inner, Stage stage) : IEventFeed
 }
 
 /// <summary>
-/// The host's store, which tells the lens where each commit stands in the feed. PostgreSQL shows a commit there only when no older
+/// The host's store, which tells the lens which change makes a commit, on what state it was decided, and where it stands in the feed. PostgreSQL shows a commit there only when no older
 /// transaction is open any more, so "it is committed" doesn't mean "it can be read": who wants to see it has to wait for its position.
 /// </summary>
 class HeardStore(IAggregateStore inner, Stage stage) : IAggregateStore
@@ -140,14 +140,24 @@ class HeardStore(IAggregateStore inner, Stage stage) : IAggregateStore
 
     public async ValueTask<Result<GlobalPosition>> Append<T>(T aggregate, long expectedVersion, OperationContext context, Option<IdempotencyKey> key, CancellationToken cancellationToken) where T : AggregateRoot<T>, IAggregateRoot<T>
     {
-        // before the commit: its events may be read, and told, before this goes on
-        stage.Commits(aggregate.Id.Value, expectedVersion);
-        var result = await inner.Append(aggregate, expectedVersion, context, key, cancellationToken);
-        if (result.TryGetValue(out GlobalPosition position)) stage.Committed(position);
-        return result;
+        // begun before the commit: its events may be read, and told, before this goes on
+        var commit = stage.Commits(aggregate.Id.Value, expectedVersion); GlobalPosition? end = null;
+        try
+        {
+            var result = await inner.Append(aggregate, expectedVersion, context, key, cancellationToken);
+            if (result.TryGetValue(out GlobalPosition position)) end = position;
+            return result;
+        }
+        finally { stage.Committed(commit, end); }
     }
 
-    public ValueTask<Option<T>> Load<T>(Id<T> id, OperationContext context, CancellationToken cancellationToken) where T : AggregateRoot<T>, IAggregateRoot<T> => inner.Load(id, context, cancellationToken);
+    public async ValueTask<Option<T>> Load<T>(Id<T> id, OperationContext context, CancellationToken cancellationToken) where T : AggregateRoot<T>, IAggregateRoot<T>
+    {
+        var found = await inner.Load(id, context, cancellationToken);
+        if (found.TryGetValue(out T? aggregate)) stage.Loaded(id.Value, aggregate.Version);
+        return found;
+    }
+
     public ValueTask<Option<Id<T>>> Find<T>(string lookup, string key, OperationContext context, CancellationToken cancellationToken) where T : AggregateRoot<T>, IAggregateRoot<T> => inner.Find<T>(lookup, key, context, cancellationToken);
     public ValueTask<Option<StoredOutcome>> Seen(IdempotencyKey key, CancellationToken cancellationToken) => inner.Seen(key, cancellationToken);
 }

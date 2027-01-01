@@ -173,27 +173,57 @@ sealed class Stage
 
     /// <summary>The newest commit of this host; the feed shows it now or in a moment (<see cref="HeardStore"/>).</summary>
     GlobalPosition _committed;
-    public void Committed(GlobalPosition position) { lock (_gate) if (position > _committed) _committed = position; _wake.Now(); }
-    /// <summary>Which change of the product makes this commit: several may be under way, and the feed shows what they record in its own time.</summary>
-    public void Commits(Guid stream, long after)
+    /// <summary>
+    /// A commit of the product, and the change that makes it: several may be under way, and the feed shows what they record in its own time.
+    /// Two can want the same version of a stream. Only how each of them ends says whose the events are.
+    /// </summary>
+    public sealed class Commit
     {
-        var change = Activity.Current; while (change is not null && change.GetTagItem("tarol.change") is null) change = change.Parent;
-        if (change is not null) lock (_gate) _changes[(stream, after + 1)] = change.SpanId.ToHexString();
+        public required Guid Stream { get; init; }
+        /// <summary>The version of its first event.</summary>
+        public required long First { get; init; }
+        public required string? Change { get; init; }
+        /// <summary>Where its last event stands, once it is committed.</summary>
+        public GlobalPosition? Last { get; set; }
     }
-    readonly Dictionary<(Guid Stream, long Version), string> _changes = [];
-    string? _change;
-    /// <summary>The change that recorded this event; the others of its commit follow the first one.</summary>
-    string? ChangeOf(PositionedEvent p)
+    readonly List<Commit> _commits = [];
+    public Commit Commits(Guid stream, long after)
+    {
+        var commit = new Commit { Stream = stream, First = after + 1, Change = ChangeNow() }; lock (_gate) _commits.Add(commit);
+        return commit;
+    }
+    /// <summary>It ended: <paramref name="position"/> is where it stands in the feed, or <see langword="null"/> when nothing of it was recorded.</summary>
+    public void Committed(Commit commit, GlobalPosition? position)
     {
         lock (_gate)
-        {
-            var r = p.Event; if (_changes.Remove((r.StreamId, r.Event.Version), out var change)) (_change, _commit) = (change, (r.StreamId, r.Event.Version));
-            else if (_commit == (r.StreamId, r.Event.Version - 1)) _commit.Version++;
-            else _change = null;
-            return _change;
-        }
+            if (position is not { } p) { _commits.Remove(commit); return; }
+            else { commit.Last = p; if (p > _committed) _committed = p; }
+        _wake.Now();
     }
-    (Guid Stream, long Version) _commit;
+    /// <summary>What each change under way has loaded last: a change that lost a race has decided again, on what the winner left.</summary>
+    readonly Dictionary<string, Dictionary<Guid, long>> _loaded = [];
+    public void Loaded(Guid stream, long version)
+    {
+        if (ChangeNow() is not { } change) return;
+        lock (_gate) { if (!_loaded.TryGetValue(change, out var all)) _loaded[change] = all = []; all[stream] = version; }
+    }
+    Dictionary<Guid, long>? LoadedBy(Activity a) { lock (_gate) return _loaded.Remove(a.SpanId.ToHexString(), out var all) ? all : null; }
+    static string? ChangeNow()
+    {
+        var change = Activity.Current; while (change is not null && change.GetTagItem("tarol.change") is null) change = change.Parent;
+        return change?.SpanId.ToHexString();
+    }
+    /// <summary>The change that recorded this event. One that may have is waited for: an event can be read a moment before its commit returns.</summary>
+    async Task<string?> ChangeOf(PositionedEvent p)
+    {
+        for (var until = TimeProvider.System.GetUtcNow().AddSeconds(10); ; await Task.Delay(1))
+            lock (_gate)
+            {
+                var may = _commits.FindAll(c => c.Stream == p.Event.StreamId && c.First <= p.Event.Event.Version);
+                if (may.Find(c => c.Last >= p.Position) is { } it) return it.Change;
+                if (may.TrueForAll(c => c.Last is not null) || TimeProvider.System.GetUtcNow() > until) return null;
+            }
+    }
     bool Behind { get { lock (_gate) return _seen < _committed; } }
 
     public void Heard(Activity a) => _out.Writer.TryWrite(new Finished(new
@@ -202,7 +232,7 @@ sealed class Stage
         parent = a.ParentSpanId == default ? null : a.ParentSpanId.ToHexString(), links = a.Links.Select(l => l.Context.TraceId.ToHexString()).ToArray(),
         at = new DateTimeOffset(a.StartTimeUtc).ToUnixTimeMilliseconds(), ms = Math.Round(a.Duration.TotalMilliseconds, 2),
         // business time: a refused change records no event that would say it
-        now = _clock.GetUtcNow(), status = a.Status.ToString(), why = a.StatusDescription, tags = a.TagObjects.ToDictionary(t => t.Key, t => t.Value?.ToString()),
+        now = _clock.GetUtcNow(), status = a.Status.ToString(), why = a.StatusDescription, loaded = LoadedBy(a), tags = a.TagObjects.ToDictionary(t => t.Key, t => t.Value?.ToString()),
     }));
 
     /// <summary>The product calls somebody outside: which piece of its work does. The call carries the same trace.</summary>
@@ -304,7 +334,7 @@ sealed class Stage
     {
         var until = TimeProvider.System.GetUtcNow().AddSeconds(10);
         var list = new List<object>();
-        if (_feed is null) return list;
+        if (_feed is null) { lock (_gate) _commits.Clear(); return list; }
         if (!_caughtUp) await History();
         for (var more = true; more;)
         {
@@ -313,7 +343,8 @@ sealed class Stage
             {
                 more = true;
                 lock (_gate) { _seen = p.Position; _events[p.Event.EventId] = p; foreach (var w in SetOff(p)) if (!_ended.Contains(w.Key)) _waiting.Add(w); }
-                list.Add(Told(p, "event", change: ChangeOf(p)));
+                list.Add(Told(p, "event", change: await ChangeOf(p)));
+                lock (_gate) _commits.RemoveAll(c => c.Last <= p.Position);
             }
             if (!more && wait && Behind && TimeProvider.System.GetUtcNow() < until) { more = true; await Task.Delay(3); }
         }

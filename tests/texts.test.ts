@@ -79,7 +79,7 @@ const tenant = Stage.tenant(), mo = { user: 'mo', roles: ['mechanic'], tenant },
 /** One request as the page makes it: the lens hears of it as from a pane. */
 let calls = 0;
 async function ask(method: string, path: string, body?: object | Buffer, who = mo) {
-    const trace = (++calls).toString(16).padStart(32, '5'), json = body !== undefined && !Buffer.isBuffer(body); stage.say({ t: 'request', at: Date.now(), by: who.user, method, path, trace, body: json ? body : null });
+    const trace = (++calls).toString(16).padStart(32, '0'), json = body !== undefined && !Buffer.isBuffer(body); stage.say({ t: 'request', at: Date.now(), by: who.user, method, path, trace, body: json ? body : null });
     const r = await fetch(url + path, { method, headers: { ...stage.signIn(who), traceparent: `00-${trace}-00000000000000a1-01`, ...(body ? { 'content-type': json ? 'application/json' : 'image/png' } : {}) }, ...(body ? { body: json ? JSON.stringify(body) : new Uint8Array(body as Buffer) } : {}) });
     const bytes = Buffer.from(await r.arrayBuffer()); let answer: any; try { answer = JSON.parse(bytes.toString()); } catch { /* a file, or nothing */ }
     const code = r.status < 400 ? undefined : answer?.code ?? Object.values(answer?.errors ?? {}).flat()[0]; stage.say({ t: 'response', at: Date.now(), by: who.user, method, path, trace, status: r.status, ms: 1, code, detail: r.status < 400 ? undefined : answer });
@@ -123,6 +123,18 @@ test('changes at the same moment keep their own events', async () => {
     const from = stage.log.at(-1)!.n, titles = Array.from({ length: 12 }, (_, i) => `Guide ${i}`); await Promise.all(titles.map(title => ask('POST', '/repair-guides', { title }))); await settled();
     const { g, steps } = read(from), pairs = steps.filter(s => s.kind === 'command').map(c => [steps.find(a => a.kind === 'ask' && a.m['trace'] === c.m['trace'])!.m['body'].title, ...steps.filter(e => e.of === c.m.n).map(e => e.values!['title'])]);
     assert.equal(pairs.length, 12); for (const p of pairs) assert.deepEqual(p, [p[0], p[0]]); assert.deepEqual(compare(g, steps, standIns), { same: 12, of: 12, differs: [], left: [] });
+});
+test('several people save one text at the same moment: the one who did is named, and the others are refused after it', async () => {
+    const from = stage.log.at(-1)!.n, people = ['mo', 'lea', 'kim', 'ove'], rounds: { id: string; saved: string[]; refused: string[] }[] = [];
+    for (let i = 0; i < 25; i++) {
+        const id = await guide(), all = await Promise.all(people.slice(0, i % 2 ? 2 : 4).map(async user => ({ user, ...await ask('POST', `/repair-guides/${id}/write-repair-guide`, { text: typed(`By ${user}.`), startedFrom: emptyText.mark }, { ...mo, user }) })));
+        assert.ok(all.every(r => r.status === 204 || r.code === 'RepairGuide.TextChanged'), JSON.stringify(all)); rounds.push({ id, saved: all.filter(r => r.status === 204).map(r => r.user), refused: all.filter(r => r.code).map(r => r.user).sort() });
+    }
+    await settled(); const { g, steps } = read(from), by = (s: { m: { [k: string]: any } }) => steps.find(a => a.kind === 'ask' && a.m['trace'] === s.m['trace'])!.m['by'] as string;
+    const told = rounds.map(({ id }) => { const e = steps.findIndex(s => s.kind === 'event' && s.title === 'TextWritten' && s.m['stream'] === id); return { id, saved: [by(steps.find(s => s.m.n === steps[e]!.of)!)], refused: steps.slice(e).filter(s => s.kind === 'refused' && String(s.m['path']).includes(id)).map(by).sort() }; });
+    assert.deepEqual(told, rounds); const verdict = compare(g, steps, standIns); assert.deepEqual([verdict.differs, verdict.left], [[], []]);
+    const recorded = modelTest(g, steps, Object.fromEntries(people.map(p => [p, ['mechanic']]))), again = await loadTexts([...files, { path: 'recorded.tarol', text: `context Rentals\n\n${recorded}` }]); assert.deepEqual(again.diagnostics.filter(d => d.severity === 'error').map(d => d.message), []);
+    const [t] = testsOf(again.model, ['Recorded']); assert.deepEqual(new World(again.model, standIns).test(t!.context, t!.test), { ok: true });
 });
 test('a command with a text takes a long request, and no other does', async () => {
     const id = await guide(), long = (bytes: number) => ({ v: 1, parts: [{ id: 'aaaaaa', kind: 'paragraph', runs: [{ text: 'x'.repeat(bytes) }] }] });

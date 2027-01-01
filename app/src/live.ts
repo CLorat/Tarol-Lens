@@ -28,10 +28,12 @@ const kebab = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCas
 export const show = (v: unknown): string => v === null || v === undefined || v === '' ? '–' : typeof v === 'string' ? /^\d{4}-\d\d-\d\dT/.test(v) ? v.slice(0, 16).replace('T', ' ') : /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(v) ? '…' + v.slice(-6) : v : Array.isArray(v) ? v.length ? v.map(show).join(', ') : '–' : isText(v) ? plainOf(v) || '–' : typeof v === 'object' ? Object.values(v).map(show).join(' · ') : String(v);
 const values = (o: Record<string, unknown> | null | undefined) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, show(v)]));
 
+/** A change that ended, as the probe tells it. */
+interface Decided { c: Step; loaded: Record<string, number>; events: Step[] }
 export class Reader {
     steps: Step[] = []; stories: Story[] = []; stages: Stage[] = []; problems: string[] = []; systems: System[] = []; playing: Playing | undefined;
     private byName = new Map<string, string>(); private lists = new Map<string, string>(); private traces = new Map<string, number>(); private seenEvents = new Map<string, number>(); private acts = new Map<string, number>();
-    /** Events whose change hasn't ended yet, and the changes that have: the probe says which one recorded an event, where it knows. */ private loose: Msg[] = []; private ended = new Set<string>(); /** What each person is in the middle of; a test that plays has a line of its own. */ private open = new Map<string, Story>(); private calls = new Map<number, number>(); private asked = new Map<string, Msg>(); private wrote = new Set<string>(); private clicked = new Map<string, number>(); private ran = new Set<string>();
+    /** Events whose change hasn't ended yet, and the changes that have: the probe says which one recorded an event, where it knows. */ private loose: Msg[] = []; private ended = new Map<string, Step | undefined>(); /** What each person is in the middle of; a test that plays has a line of its own. */ private open = new Map<string, Story>(); private calls = new Map<number, number>(); private asked = new Map<string, Msg>(); private wrote = new Set<string>(); private clicked = new Map<string, number>(); private ran = new Set<string>();
     constructor(readonly g: Graph, readonly routes: [string, string, string][]) {
         for (const [id, i] of g.items) if (/^(cmd|list|view):/.test(id)) { this.byName.set(i.name, id); if (id.startsWith('list:')) this.lists.set(kebab(i.name), id); }
     }
@@ -45,6 +47,34 @@ export class Reader {
     private story(title: string, x: Partial<Story> = {}) { const s: Story = { id: this.stories.length, title, ...x }; this.stories.push(s); return s; }
     private middle(who: string, again = false) { let s = this.open.get(who); if (!s || again && s.root) this.open.set(who, s = this.story('')); return s; }
     private put(s: Omit<Step, 'key' | 's'>) { this.steps.push({ ...s, key: `${s.m.n}.${this.steps.length}`, s: s.m.s, ...(this.playing ? { i: this.playing.doing } : {}) }); }
+    /** The changes the probe knows more of: what each had loaded when it decided (a stream's version), what it recorded, and the answers that refused one, by their trace. */
+    private decided: Decided[] = []; private refused = new Map<string, Step>();
+    /**
+     * Changes that ran at the same moment stand in the order in which they saw each other, whenever they began. Two people save one text: who
+     * was refused comes second. So a change stands after every event it had loaded, and after who was refused, or had nothing to do, without its events.
+     */
+    private place(d: Decided, near: Decided[]) {
+        const others = near.filter(x => x !== d), had = (x: Decided, e: Step) => x.loaded[e.m['stream']]! >= e.m['version'], hadNot = (x: Decided, e: Step) => x.loaded[e.m['stream']]! < e.m['version'];
+        const when = Math.max(d.c.when, ...others.flatMap(x => x.events.filter(e => had(d, e)).map(e => e.when + .005)), ...others.filter(x => !x.events.length && d.events.some(e => hadNot(x, e))).map(x => x.c.when + .002)), moved = when > d.c.when;
+        d.c.when = when; d.events.forEach((e, i) => { e.when = Math.max(e.when, when + (i + 1) / 100); }); const no = this.refused.get(d.c.m['trace']); if (no) no.when = Math.max(no.when, when + .01);
+        return moved;
+    }
+    /** The spans come in whatever order the changes end: with each, those that ran beside it are placed again. */
+    private placed(d: Decided) {
+        this.decided.push(d); const end = (x: Decided) => +x.c.m.at + x.c.m['ms'], near = this.decided.filter(x => end(x) > +d.c.m.at - 5 && +x.c.m.at < end(d) + 5);
+        for (let n = near.length; n && near.filter(x => this.place(x, near)).length; n--);
+    }
+    /** What a change recorded: after it, and after what it recorded before. */
+    private recorded(c: Step, events: Msg[]) {
+        const from = this.steps.length, before = this.steps.filter(x => x.of === c.m.n), first = Math.max(c.when, +c.m.at + c.m['ms'], ...before.map(x => x.when));
+        events.forEach((e, i) => {
+            const id = this.eventId(e['type']), ev = this.g.events.get(id); this.seenEvents.set(e['id'], this.steps.length);
+            this.put({ of: c.m.n, when: first + (i + 1) / 100, kind: 'event', ref: id, title: this.g.items.get(id)?.name ?? e['type'], sub: `${ev?.a.name ?? ''} …${e['stream'].slice(-6)}`, values: { ...values(e['data']), ...(ev?.e.to ? { '@to': ev.e.to } : {}) }, story: c.story, lane: product, m: e });
+            this.wrote.add(e['stream']);
+        });
+        const known = this.decided.findIndex(d => d.c === c), put = this.steps.slice(from); if (known >= 0) this.decided.splice(known, 1);
+        if (c.m['loaded'] || put.length) this.placed({ c, loaded: c.m['loaded'] ?? {}, events: [...before, ...put] });
+    }
     private eventId(type: string) { const [ctx, rest] = [type.slice(0, type.lastIndexOf('.', type.indexOf('+'))), type.slice(type.lastIndexOf('.', type.indexOf('+')) + 1)]; return `evt:${ctx}.${rest.replaceAll('+', '.')}`; }
 
     add(m: Msg) {
@@ -84,11 +114,14 @@ export class Reader {
                 const c = ref && this.g.commands.get(ref), code = String(m['code'] ?? m['status']), name = code.split('.').at(-1)!;
                 const guard = c && c.x.guards.find(x => x.error.name === name), err = c ? c.c.errors.find(e => e.name === name) : undefined;
                 const at = problemAt(m['detail']?.errors, q?.['body']?.input ?? q?.['body']);
-                this.put({ when: +m.at, kind: 'refused', ...(ref ? { ref } : {}), title: err?.labels['en'] ?? textProblem(code) ?? code, sub: at ? `refused: ${code} in ${at.input}${at.part ? `, at “${at.part.length > 60 ? `${at.part.slice(0, 60)}…` : at.part}”` : ''}` : guard ? `refused by “${spaced(guard.name)}”` : `refused: ${code}`, ...(at ? { rule: `x:${at.input}` } : guard ? { rule: `g:${guard.name}` } : {}), story, lane: product, m });
+                this.put({ when: Math.max(+m.at, ...this.decided.filter(d => d.c.m['trace'] === m['trace']).map(d => d.c.when + .01)), kind: 'refused', ...(ref ? { ref } : {}), title: err?.labels['en'] ?? textProblem(code) ?? code, sub: at ? `refused: ${code} in ${at.input}${at.part ? `, at “${at.part.length > 60 ? `${at.part.slice(0, 60)}…` : at.part}”` : ''}` : guard ? `refused by “${spaced(guard.name)}”` : `refused: ${code}`, ...(at ? { rule: `x:${at.input}` } : guard ? { rule: `g:${guard.name}` } : {}), story, lane: product, m }); this.refused.set(m['trace'], this.steps.at(-1)!);
             } else if (m['method'] === 'GET' && this.wrote.size && ref && q) this.put({ when: +m.at, kind: 'read', ref, title: this.g.items.get(ref)!.name, sub: q['by'] ? `${q['by']} reads${m['rows'] !== undefined ? ` ${m['rows']} row${m['rows'] === 1 ? '' : 's'}` : ' it'}` : m['rows'] !== undefined ? `the page shows ${m['rows']} row${m['rows'] === 1 ? '' : 's'}` : 'the page shows it', ms: m['ms'], story, lane: who, m });
-        } else if (m.t === 'event') this.loose.push(m['change'] && this.ended.has(m['change']) ? { ...m, change: null } : m);
-        else if (m.t === 'span' && m['tags']['tarol.change']) {
-            const change = m['tags']['tarol.change'] as string, ref = this.byName.get(change), mine = this.loose.filter(e => !e['change'] || e['change'] === m['span']); this.loose = this.loose.filter(e => !mine.includes(e)); this.ended.add(m['span']);
+        } else if (m.t === 'event') {
+            // later than its change, when the feed kept it back for too long: it still is that one's
+            const c = this.ended.get(m['change']); if (!c) { this.loose.push(this.ended.has(m['change']) ? { ...m, change: null } : m); return; }
+            if (!this.steps.some(x => x.of === c.m.n)) c.sub = `${c.ref ? '' : 'written by hand, '}by ${actor(m['who'])}`; this.recorded(c, [m]);
+        } else if (m.t === 'span' && m['tags']['tarol.change']) {
+            const change = m['tags']['tarol.change'] as string, ref = this.byName.get(change), mine = this.loose.filter(e => !e['change'] || e['change'] === m['span']); this.loose = this.loose.filter(e => !mine.includes(e)); this.ended.set(m['span'], undefined);
             // written by hand: the model doesn't name it, but maybe one of its commands records the same
             const like = ref ? undefined : mine.length ? this.g.records(mine.map(e => this.eventId(e['type']))) : undefined, named = ref ? this.g.items.get(ref)!.name : change;
             const cause = mine.map(e => this.seenEvents.get(e['causation'])).find(x => x !== undefined);
@@ -106,11 +139,7 @@ export class Reader {
             const causeOf = cause !== undefined ? this.steps[cause]!.of : undefined, when = Math.max(+m.at, ...this.steps.filter(x => x.kind === 'event' && causeOf !== undefined && x.of === causeOf).map(x => x.when + .005));
             if (mine[0]?.['causation']) this.ran.add(`${mine[0]['causation']} ${named}`);
             this.put({ when, kind: cause !== undefined ? 'react' : 'command', ...(ref ? { ref } : {}), ...(like ? { like } : {}), ...(click !== undefined ? { alone: true } : {}), title: named, sub: why, ms: m['ms'], story, lane: product, m });
-            mine.forEach((e, i) => {
-                const id = this.eventId(e['type']), ev = this.g.events.get(id); this.seenEvents.set(e['id'], this.steps.length);
-                this.put({ of: m.n, when: when + m['ms'] + (i + 1) / 100, kind: 'event', ref: id, title: this.g.items.get(id)?.name ?? e['type'], sub: `${ev?.a.name ?? ''} …${e['stream'].slice(-6)}`, values: { ...values(e['data']), ...(ev?.e.to ? { '@to': ev.e.to } : {}) }, story: story!, lane: product, m: e });
-                this.wrote.add(e['stream']);
-            });
+            const c = this.steps.at(-1)!; this.ended.set(m['span'], c); this.recorded(c, mine);
         } else if (m.t === 'span' && m['tags']['tarol.reaction']) {
             const name = m['tags']['tarol.reaction'] as string, event = m['tags']['messaging.message.id'] as string, key = `${event} ${name}`, verdict = m['tags']['tarol.verdict']; if (this.ran.has(key) && verdict === 'Done') return;
             // a call that was answered has been shown: only what went wrong with it is still to say
