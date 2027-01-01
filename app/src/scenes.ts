@@ -2,6 +2,7 @@
 import { layered, type Box, type Link } from './layout.js';
 import { Graph, exprText, typeText, spaced, paths, type Kind } from './model.js';
 import { textWrites } from './texts.js';
+import { existing, isPlanType, planWrites } from './plans.js';
 import type { ExprIR, TypeIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 export interface Row { id: string; text: string; note?: string; tone?: 'rule' | 'calc' | 'exec' | 'muted' | 'real' | 'held' | 'broken'; left?: string; right?: string; ref?: string; pii?: boolean }
 export interface Card { id: string; ref?: string; kind: Kind | 'start' | 'more'; title: string; sub?: string; rows: Row[]; x: number; y: number; w: number; h: number; shape?: 'card' | 'chip' | 'state' | 'dot' | 'agg'; head: number; data?: unknown }
@@ -93,10 +94,12 @@ export function flowPicture(g: Graph, start: string, o: FlowOptions): Picture {
         for (const f of x.inputs) rows.push({ id: `i:${f.name}`, text: f.name, note: typeText(f.type), right: valueType(f.type), ...(x.reactsTo?.mappings.some(m => m.field === f.name) ? { left: valueType(f.type) } : {}), pii: f.pii, ref: `in:${id.slice(4)}.${f.name}` });
         if (o.checks) {
             for (const l of x.lets) rows.push({ id: `l:${l.name}`, text: l.name, note: `= ${exprText(l.value)}`, tone: 'calc', right: valueType(l.type) });
+            for (const r of existing(a, x)) rows.push({ id: `n:${r.entity.name}`, text: `the ${spaced(r.entity.name)} is there`, note: `else ${r.entity.name}.NotFound`, tone: 'rule' });
             for (const s of x.skips) rows.push({ id: `s:${rows.length}`, text: 'nothing to do', note: `if ${exprText(s)}`, tone: 'muted' });
             if (x.transitions) rows.push({ id: 't:', text: 'only when', note: x.transitions.from.join(' or '), tone: 'rule' });
             for (const q of x.guards) rows.push({ id: `g:${q.name}`, text: spaced(q.name), note: `else ${q.error.name}`, tone: 'rule', ref: `guard:${id.slice(4)}.${q.name}` });
             for (const w of textWrites(a, x)) if (w.field.text !== 'code') rows.push({ id: `x:${w.input}`, text: `${w.input} holds only what it may`, note: 'else Text.…', tone: 'rule', ref: `field:${c.name}.${a.name}.${w.entity ? `${w.entity}.` : ''}${w.field.name}` });
+            for (const w of planWrites(a, x)) if (w.field.place !== 'code') rows.push({ id: `x:${w.input}`, text: isPlanType(w.field.type) ? `${w.input} holds only what it may` : `${w.input} is on a plan it may be on`, note: isPlanType(w.field.type) ? 'else Plan.…' : 'else Place.…', tone: 'rule', ref: `field:${c.name}.${a.name}.${w.entity ? `${w.entity}.` : ''}${w.field.name}` });
         }
         x.emits.forEach((e, n) => rows.push({ id: `e:${n}`, text: e.when ? 'if ' + exprText(e.when) : e.otherwise ? 'else' : '', note: e.event, tone: 'exec', right: 'exec' }));
         cards.set(id, card({ id, ref: id, kind: x.reactsTo && x.internal ? 'react' : 'cmd', title: x.name, sub: `${x.kind === 'create' ? 'creates' : 'on'} ${a.name}${x.schedule ? ' · ' + x.schedule.cron : ''}`, rows, w: 286 }));
