@@ -8,7 +8,7 @@ import { deflateSync, crc32 } from 'node:zlib';
 import { loadFolder, loadTexts } from '../../Tarol-Language/packages/language/src/index.ts';
 import type { ModelIR, TextRulesIR } from '../../Tarol-Language/packages/language/src/ir.ts';
 import { World } from '../app/src/interp.ts';
-import { compare, modelTest, Reader, show } from '../app/src/live.ts';
+import { browserTest, compare, modelTest, Reader, show } from '../app/src/live.ts';
 import { Graph, type Project } from '../app/src/model.ts';
 import { flowPicture } from '../app/src/scenes.ts';
 import { standIns } from '../app/src/standins.ts';
@@ -53,6 +53,11 @@ test('what the stored state names is read, not what somebody sent', () => {
     const w = new World(model, standIns), ran: string[] = []; assert.deepEqual(w.test('Rentals', testsOf(model, ['AnInvoiceIsReducedWithinItsOwnRide'])[0]!.test, r => { if (r) ran.push(r.command); }), { ok: true }); assert.ok(ran.includes('ReduceInvoice'));
     const [invoice] = w.of('Rentals', 'Invoice'), again = () => w.exec('Rentals', 'ReduceInvoice', { amount: 1 }, { target: invoice!.id }); assert.notEqual(again().error?.code, 'Rental.NotFound');
     w.instances.delete(String(invoice!.fields['rental'])); const gone = again(); assert.equal(gone.error?.code, 'Rental.NotFound'); assert.deepEqual(gone.missing, ['Rental']);
+});
+test('a recorded browser test types the words, and says when they had looks', () => {
+    const act = (rich: string, value: string) => ({ n: 1, t: 'act', what: 'fill', role: 'textbox', name: 'Text', dialog: 'Write repair guide', value, rich, at: 0, story: 1 }), line = (m: object) => browserTest([{ kind: 'act', title: '', when: 0, story: 1, m } as never], '/');
+    assert.match(line(act('plain', 'One.\nTwo.')), /only its words are typed here\.\n[^\n]*\{ name: "Text", exact: true \}\)\.fill\("One\.\\nTwo\."\);/); assert.match(line(act('looks', 'One.')), /What was typed had looks \(headings, lists, pictures\): only its words are typed here/);
+    const file = line({ ...act('', '(a file)'), name: '' }); assert.match(file, /\/\/ Here somebody chose a file in "Write repair guide": the lens doesn't keep it\./); assert.doesNotMatch(file, /fill\(/);
 });
 test('the inspector says what a text may hold, who looks up what it leads to, and what the picture of a change checks', () => {
     const g = graph(model), all = (id: string) => words(g, id, 'en').join(' ');

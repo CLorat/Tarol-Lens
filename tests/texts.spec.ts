@@ -24,3 +24,14 @@ test('a text that was recorded is read as words, and fired as another one', asyn
     await field.fill('Put it on.\nPump it up.'); await page.getByRole('button', { name: 'Fire', exact: true }).click();
     await expect.poll(async () => (await (await fetch(`${lens}/log`)).json() as { t: string; data?: { text: unknown } }[]).findLast(m => m.t === 'fire')?.data?.text).toMatchObject({ v: 1, parts: [{ kind: 'paragraph', runs: [{ text: 'Put it on.' }] }, { kind: 'paragraph', runs: [{ text: 'Pump it up.' }] }] });
 });
+test('what is typed into an editor of formatted text is an act, as in a field, without what the editor shows between the words', async ({ page }) => {
+    await page.goto('/?as=mo:mechanic#/rentals'); await expect(page.getByText('mo', { exact: true })).toBeVisible(); const acts = async () => (await (await fetch(`${lens}/log`)).json() as { t: string; what?: string; name?: string; value?: string; rich?: string }[]).filter(m => m.t === 'act' && m.name === 'Guide').map(m => [m.what, m.value, m.rich]);
+    const from = (await acts()).length, since = async () => (await acts()).slice(from);
+    await page.evaluate(() => { const e = document.createElement('div'); e.innerHTML = '<div id="editor" contenteditable="true" role="textbox" aria-label="Guide"><p>One.</p></div><button id="other">Other</button>'; document.body.prepend(e); });
+    const editor = page.locator('#editor'), leave = () => page.locator('#other').focus(); await editor.focus(); await leave(); await editor.click(); await page.keyboard.press('Control+End'); await page.keyboard.type(' Two.'); await leave(); await expect.poll(since).toEqual([['fill', 'One. Two.', 'plain']]);
+    // a request the editor makes for itself (a picture) says nothing of the text yet, one that sends the text does
+    await editor.click(); await page.keyboard.press('Control+End'); await page.keyboard.type('!'); await page.evaluate(async () => { document.querySelector('#editor')!.insertAdjacentHTML('beforeend', '<div contenteditable="false"><button>Cancel</button></div><p><b>Three.</b></p>'); await fetch('/api/repair-guides/none/pictures', { method: 'POST', headers: { 'content-type': 'image/png' }, body: 'x' }); });
+    await page.evaluate(() => fetch('/api/repair-guides', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })); await expect.poll(since).toEqual([['fill', 'One. Two.', 'plain'], ['fill', 'One. Two.!\nThree.', 'looks']]);
+    // an editor that can't be used while it saves was not emptied
+    await editor.focus(); await page.evaluate(() => { document.querySelector('#editor')!.setAttribute('contenteditable', 'false'); return fetch('/api/repair-guides', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); }); await leave(); await page.waitForTimeout(300); expect(await since()).toHaveLength(2);
+});

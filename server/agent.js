@@ -8,12 +8,19 @@
     let act = 0; const did = (what, e, x = {}) => { send({ t: 'act', act: ++act, what, role: roleOf(e), name: labelOf(e).slice(0, 80), dialog: inside(e), row: text(e.closest('tr,[role=row]')).slice(0, 300) || undefined, size: [innerWidth, innerHeight], route: location.hash, ...x }); };
     addEventListener('click', e => { const x = e.target.closest?.('button,a,[role=button],[role=link],[role=option],[role=menuitem],[role=tab],summary'); if (x) did('click', x); }, true);
     addEventListener('change', e => { const x = e.target; if (!x.matches?.('input,select,textarea') || x.type === 'password') return; did(x.type === 'checkbox' || x.type === 'radio' ? 'click' : x.tagName === 'SELECT' ? 'select' : 'fill', x, { value: x.type === 'file' ? '(a file)' : x.tagName === 'SELECT' ? text(x.selectedOptions[0]) : x.value }); }, true);
+    // An editor of formatted text is no field: it never says "change". What was typed is told when somebody leaves it, or sends it from within.
+    // What the editor puts between the words (a picture that is on its way, with its button) is not typed: it can't be edited.
+    const words = e => { const own = [...e.children].filter(x => x.getAttribute('contenteditable') !== 'false'); return (own.length < e.children.length ? own.map(x => x.innerText).join('\n') : e.innerText).replace(/\n{2,}/g, '\n').trim(); }; let typing;
+    const typed = () => { if (!typing?.[0].isConnected) return; const [e, was] = typing, now = words(e); typing[1] = now; if (now !== was) did('fill', e, { value: now, rich: e.querySelector('h1,h2,h3,h4,h5,h6,ul,ol,table,img,b,strong,i,em,a') ? 'looks' : 'plain' }); };
+    addEventListener('focusin', e => { let x = e.target.closest?.('[contenteditable]'); if (!x?.isContentEditable) return; while (x.parentElement?.isContentEditable) x = x.parentElement; if (typing?.[0] !== x) typing = [x, words(x)]; }, true);
+    addEventListener('focusout', typed, true);
     // In a pane or a window of the lens it says where it is: a window goes on where the pane was, a pane where the window was, and a lens that was loaded again finds its windows.
     const [, own, key, lens] = /^lens-(pane|window):([^:]*):(http:\/\/(?:lens\.localhost|localhost|127\.0\.0\.1)(?::\d+)?)$/.exec(window.name) ?? [], to = own === 'window' ? window.opener : own ? window.parent : null;
     if (to) { const here = () => { if (!to.closed) to.postMessage({ lens: 'page', key, own: own === 'window', at: location.pathname + location.search + location.hash }, lens); }; here(); setInterval(here, 500); addEventListener('pagehide', here); }
     const real = window.fetch; let n = 0;
     window.fetch = async (input, init) => {
-        const q = new Request(input, init), url = new URL(q.url), id = ++n, trace = (q.headers.get('traceparent') ?? '').split('-')[1];
+        const q = new Request(input, init); if (q.method !== 'GET' && (q.headers.get('content-type') ?? '').includes('json')) typed();
+        const url = new URL(q.url), id = ++n, trace = (q.headers.get('traceparent') ?? '').split('-')[1];
         const body = q.method === 'GET' ? null : await (async () => { const c = q.clone(), type = c.headers.get('content-type') ?? ''; try { return type.includes('json') ? await c.json() : type.includes('form') ? Object.fromEntries(await Promise.all([...await c.formData()].map(async ([k, v]) => [k, typeof v === 'string' ? v : v.type.includes('json') ? JSON.parse(await v.text()) : '(a file)']))) : null; } catch { return null; } })();
         send({ t: 'request', id, act, method: q.method, path: url.pathname, query: url.search, trace, body });
         const began = performance.now(), r = await real(q);

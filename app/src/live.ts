@@ -317,6 +317,8 @@ export function browserTest(steps: Step[], name = 'recorded'): string {
             if (m['what'] === 'fill') typed.add(String(m['value'])); const row = [...typed].find(v => v.length > 1 && String(m['row'] ?? '').includes(v));
             // a page read again has lost its open dialog
             if (!m['dialog'] && stale.delete(who)) out.push(...acts.splice(0), `  await lens.reload(${p});${alone ? ' // a person comes back later' : ''}`);
+            if (m['value'] === '(a file)') { acts.push(`  // Here somebody chose a file${m['name'] ? ` for ${q(m['name'])}` : ''}${m['dialog'] ? ` in ${q(m['dialog'])}` : ''}: the lens doesn't keep it. Choose one with setInputFiles.`); continue; }
+            if (m['rich']) acts.push(`  // ${m['rich'] === 'plain' ? 'An editor for formatted text: only its words are typed here.' : 'What was typed had looks (headings, lists, pictures): only its words are typed here.'}`);
             const at = `${m['dialog'] ? `${p}.getByRole('dialog', { name: ${q(m['dialog'])} })` : p}${row ? `.getByRole('row').filter({ hasText: ${q(row)} })` : ''}.getByRole(${q(m['role'])}, { name: ${q(m['name'])}, exact: true })`; acts.push(`  await ${at}.${m['what'] === 'fill' ? `fill(${q(m['value'])})` : m['what'] === 'select' ? `selectOption({ label: ${q(m['value'])} })` : 'click()'};`);
         } else if (s.kind === 'event') { add(`lens.recorded(${q(s.title)})`); for (const x of pages.keys()) if (x !== steps.findLast(a => a.kind === 'act' && a.when < s.when)?.lane) stale.add(x); }
         else if (s.kind === 'refused' && m.t === 'response') add(`lens.refused(${q(String(m['code']))})`);
