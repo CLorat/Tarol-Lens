@@ -173,17 +173,67 @@ sealed class Stage
 
     /// <summary>The newest commit of this host; the feed shows it now or in a moment (<see cref="HeardStore"/>).</summary>
     GlobalPosition _committed;
-    public void Committed(GlobalPosition position) { lock (_gate) if (position > _committed) _committed = position; _wake.Now(); }
+    /// <summary>
+    /// A commit of the product, and the change that makes it: several may be under way, and the feed shows what they record in its own time.
+    /// Two can want the same version of a stream. Only how each of them ends says whose the events are.
+    /// </summary>
+    public sealed class Commit
+    {
+        public required Guid Stream { get; init; }
+        /// <summary>The version of its first event.</summary>
+        public required long First { get; init; }
+        public required string? Change { get; init; }
+        /// <summary>Where its last event stands, once it is committed.</summary>
+        public GlobalPosition? Last { get; set; }
+    }
+    readonly List<Commit> _commits = [];
+    public Commit Commits(Guid stream, long after)
+    {
+        var commit = new Commit { Stream = stream, First = after + 1, Change = ChangeNow() }; lock (_gate) _commits.Add(commit);
+        return commit;
+    }
+    /// <summary>It ended: <paramref name="position"/> is where it stands in the feed, or <see langword="null"/> when nothing of it was recorded.</summary>
+    public void Committed(Commit commit, GlobalPosition? position)
+    {
+        lock (_gate)
+            if (position is not { } p) { _commits.Remove(commit); return; }
+            else { commit.Last = p; if (p > _committed) _committed = p; }
+        _wake.Now();
+    }
+    /// <summary>What each change under way has loaded last: a change that lost a race has decided again, on what the winner left.</summary>
+    readonly Dictionary<string, Dictionary<Guid, long>> _loaded = [];
+    public void Loaded(Guid stream, long version)
+    {
+        if (ChangeNow() is not { } change) return;
+        lock (_gate) { if (!_loaded.TryGetValue(change, out var all)) _loaded[change] = all = []; all[stream] = version; }
+    }
+    Dictionary<Guid, long>? LoadedBy(Activity a) { lock (_gate) return _loaded.Remove(a.SpanId.ToHexString(), out var all) ? all : null; }
+    static string? ChangeNow()
+    {
+        var change = Activity.Current; while (change is not null && change.GetTagItem("tarol.change") is null) change = change.Parent;
+        return change?.SpanId.ToHexString();
+    }
+    /// <summary>The change that recorded this event. One that may have is waited for: an event can be read a moment before its commit returns.</summary>
+    async Task<string?> ChangeOf(PositionedEvent p)
+    {
+        for (var until = TimeProvider.System.GetUtcNow().AddSeconds(10); ; await Task.Delay(1))
+            lock (_gate)
+            {
+                var may = _commits.FindAll(c => c.Stream == p.Event.StreamId && c.First <= p.Event.Event.Version);
+                if (may.Find(c => c.Last >= p.Position) is { } it) return it.Change;
+                if (may.TrueForAll(c => c.Last is not null) || TimeProvider.System.GetUtcNow() > until) return null;
+            }
+    }
     bool Behind { get { lock (_gate) return _seen < _committed; } }
 
-    public void Heard(Activity a) => _out.Writer.TryWrite(new
+    public void Heard(Activity a) => _out.Writer.TryWrite(new Finished(new
     {
         t = "span", source = a.Source.Name, name = a.DisplayName, trace = a.TraceId.ToHexString(), span = a.SpanId.ToHexString(),
         parent = a.ParentSpanId == default ? null : a.ParentSpanId.ToHexString(), links = a.Links.Select(l => l.Context.TraceId.ToHexString()).ToArray(),
         at = new DateTimeOffset(a.StartTimeUtc).ToUnixTimeMilliseconds(), ms = Math.Round(a.Duration.TotalMilliseconds, 2),
         // business time: a refused change records no event that would say it
-        now = _clock.GetUtcNow(), status = a.Status.ToString(), why = a.StatusDescription, tags = a.TagObjects.ToDictionary(t => t.Key, t => t.Value?.ToString()),
-    });
+        now = _clock.GetUtcNow(), status = a.Status.ToString(), why = a.StatusDescription, loaded = LoadedBy(a), tags = a.TagObjects.ToDictionary(t => t.Key, t => t.Value?.ToString()),
+    }));
 
     /// <summary>The product calls somebody outside: which piece of its work does. The call carries the same trace.</summary>
     public void Calls(Activity call)
@@ -243,24 +293,35 @@ sealed class Stage
     async Task Tell()
     {
         using var http = new HttpClient { BaseAddress = _lens };
+        var early = new List<object>(); var since = DateTimeOffset.MinValue;
         await foreach (var first in _out.Reader.ReadAllAsync())
         {
-            var batch = new List<object>();
+            var batch = early; early = [];
             for (var m = first; ; ) { if (m is not null) batch.Add(m); if (!_out.Reader.TryRead(out m)) break; }
-            // an activity ends after its commit, so its events are readable now: they go before it
+            // what a change recorded goes before its activity
             var asked = batch.OfType<Answer>().ToArray();
             batch.InsertRange(0, await Recorded(wait: asked.Length > 0));
             if (Behind)
-                if (asked.Length == 0) SoonAgain();
+                if (asked.Length == 0)
+                {
+                    // committed, but not readable yet (PostgreSQL, while another transaction is open): the activities wait for their events
+                    if (since == DateTimeOffset.MinValue) since = TimeProvider.System.GetUtcNow();
+                    if (TimeProvider.System.GetUtcNow() - since < TimeSpan.FromSeconds(10)) { early = batch.FindAll(m => m is Finished); batch.RemoveAll(m => m is Finished); }
+                    SoonAgain();
+                }
                 else batch = [.. batch.Select(m => m is Answer { why: null } a ? a with { ok = false, why = "The feed hasn't shown the last commit for 10 seconds: some transaction in the database is still open." } : m)];
+            else since = DateTimeOffset.MinValue;
             var state = await State(); var text = JsonSerializer.Serialize(state, Json);
             if (text != _told) { _told = text; batch.Add(state); }
             if (batch.Count == 0) continue;
-            using var _ = await http.PostAsync("/probe", new StringContent(JsonSerializer.Serialize(batch, Json), Encoding.UTF8, "application/json"));
+            using var _ = await http.PostAsync("/probe", new StringContent(JsonSerializer.Serialize(batch.Select(m => m is Finished e ? e.Span : m), Json), Encoding.UTF8, "application/json"));
         }
     }
 
     async void SoonAgain() { await Task.Delay(20); Changed(); }
+
+    /// <summary>An activity that has ended.</summary>
+    sealed record Finished(object Span);
 
     /// <summary>What the lens asked for is done, or why not.</summary>
     sealed record Answer(string t, int id, bool ok, string? why);
@@ -273,7 +334,7 @@ sealed class Stage
     {
         var until = TimeProvider.System.GetUtcNow().AddSeconds(10);
         var list = new List<object>();
-        if (_feed is null) return list;
+        if (_feed is null) { lock (_gate) _commits.Clear(); return list; }
         if (!_caughtUp) await History();
         for (var more = true; more;)
         {
@@ -282,7 +343,8 @@ sealed class Stage
             {
                 more = true;
                 lock (_gate) { _seen = p.Position; _events[p.Event.EventId] = p; foreach (var w in SetOff(p)) if (!_ended.Contains(w.Key)) _waiting.Add(w); }
-                list.Add(Told(p, "event"));
+                list.Add(Told(p, "event", change: await ChangeOf(p)));
+                lock (_gate) _commits.RemoveAll(c => c.Last <= p.Position);
             }
             if (!more && wait && Behind && TimeProvider.System.GetUtcNow() < until) { more = true; await Task.Delay(3); }
         }
@@ -342,12 +404,12 @@ sealed class Stage
     /// <summary>Whether this work belongs to what is on the stage: the story of the test that plays, or the product's own.</summary>
     bool OnStage(Work w) => _story is null ? w.Tenant is null || !_stories.Contains(w.Tenant) : w.Tenant == _story;
 
-    static object Told(PositionedEvent p, string t, string? how = null, Guid? origin = null)
+    static object Told(PositionedEvent p, string t, string? how = null, Guid? origin = null, string? change = null)
     {
         var (r, e) = (p.Event, p.Event.Event.Event);
         return new
         {
-            t, how, origin, id = r.EventId, tenant = TenantOf(p), position = $"{p.Position.Transaction}.{p.Position.Position}", stream = r.StreamId, streamType = p.StreamType, entity = r.Event.EntityId, version = r.Event.Version, type = e.GetType().FullName,
+            t, how, origin, change, id = r.EventId, tenant = TenantOf(p), position = $"{p.Position.Transaction}.{p.Position.Position}", stream = r.StreamId, streamType = p.StreamType, entity = r.Event.EntityId, version = r.Event.Version, type = e.GetType().FullName,
             at = t == "event" ? (object)r.RecordedAt : TimeProvider.System.GetUtcNow().ToUnixTimeMilliseconds(), data = JsonSerializer.SerializeToElement(e, e.GetType(), Json), who = r.Context.Actor.ToString(),
             correlation = r.Context.CorrelationId.ToString(), causation = r.Context.CausationId.Match<string?>(static c => c.ToString(), static () => null),
         };

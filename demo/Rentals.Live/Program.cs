@@ -8,6 +8,7 @@ using Rentals.Live;
 using Tarol.Changes;
 using Tarol.Changes.AspNetCore;
 using Tarol.Files;
+using Tarol.Files.Npgsql;
 using Tarol.Persistence;
 using Tarol.Persistence.Npgsql;
 using Tarol.Queries;
@@ -38,11 +39,13 @@ tarol = (database is null ? tarol.UseInMemoryReadModels() : tarol.UseNpgsqlReadM
     // global search over the model's searchable aggregates (RentalsSearch); in memory here, UseNpgsqlSearch() in production
     .AddSearch(s => s.AddRentals())
     .UseInMemorySearch()
-    .AddFiles()
-    .UseInMemoryBlobStore();
+    .AddFiles();
+// a repair guide's pictures are kept in the commit of the event that shows them, so they lie where the events do
+tarol = (database is null ? tarol.UseInMemoryBlobStore() : tarol.UseNpgsqlBlobStore()).AddScopedFiles();
 // the lists of the model, projected in this process (one host for writes and reads)
 tarol.AddProjections(p => p.AddModules());
 builder.Services.AddRentalsRules();
+builder.Services.AddRentalsFiles();
 tarol.AddPayments(builder.Configuration);
 // Development only: a sign-in for the browser's end-to-end tests (Tarol-Svelte apps/screens), never in production. DevSignIn:Everybody=<user>:<role>
 // takes every request for that one person, as some products do in development; who has the cookie of a sign-in stays who they are.
@@ -62,6 +65,7 @@ var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapModules();
+app.MapRepairGuidePictures();
 app.MapTarolFindings();
 app.MapTarolSearch();
 if (app.Environment.IsDevelopment())

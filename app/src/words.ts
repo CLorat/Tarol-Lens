@@ -1,7 +1,8 @@
 // A declaration in plain sentences, written from the model: no text of its own, nothing guessed. [[id|text]] is a link.
 import { spanText } from './interp.js';
+import { allows, isTextType, looksUp, textWrites } from './texts.js';
 import { Graph, exprText, spaced, typeText } from './model.js';
-import type { ExprIR } from '../../../Tarol-Language/packages/language/src/ir.js';
+import { readField, readInput, type ExprIR, type FieldIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 const and = (l: string[], w = 'and') => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} ${w} ${l.at(-1)}`;
 export function say(e: ExprIR): string {
     switch (e.kind) {
@@ -12,11 +13,13 @@ export function say(e: ExprIR): string {
         case 'path': return e.head === 'currentUser' ? 'the person doing it' : e.head === 'this' ? 'this one' : e.head === 'now' ? 'now' : spaced([...(e.head === 'input' || e.head === 'event' ? [] : [e.head]), ...e.segments].join('’s '));
         case 'stateIn': return `it is ${and(e.states, 'or')}`;
         case 'across': return `any of ${e.list} where ${say(e.where)}`;
-        case 'call': return e.fn === 'isRole' ? `${say(e.args[0]!)} is a role of the model` : e.args[1]?.kind === 'lambda' ? `${e.fn} of ${say(e.args[0]!)} where ${say(e.args[1].body)}` : `${spaced(e.fn)}(${e.args.map(say).join(', ')})`;
+        case 'call': return e.fn === 'isRole' ? `${say(e.args[0]!)} is a role of the model` : e.fn === 'mark' ? `the mark of ${say(e.args[0]!)}` : e.args[1]?.kind === 'lambda' ? `${e.fn} of ${say(e.args[0]!)} where ${say(e.args[1].body)}` : `${spaced(e.fn)}(${e.args.map(say).join(', ')})`;
         case 'if': return `${say(e.then)} if ${say(e.condition)}, else ${say(e.else)}`;
         default: return exprText(e);
     }
 }
+/** What a stored text may hold. */
+const holds = (f: FieldIR) => f.text === 'code' ? `What ${spaced(f.name)} may hold is decided in C#.` : `${spaced(f.name).replace(/^./, y => y.toUpperCase())} is a formatted text: paragraphs${f.text && allows(f.text).length ? `, ${and(allows(f.text))}` : ' and nothing else'}${f.text?.max ? `, at most ${f.text.max} characters` : ''}.`;
 export function words(g: Graph, id: string, lang: string): string[] {
     const L = (i: string, t?: string) => { const x = g.items.get(i); return x ? `[[${i}|${t ?? x.labels[lang] ?? x.name}]]` : t ?? i; };
     const N = (i: string) => { const x = g.items.get(i); return x ? `[[${i}|${x.name}]]` : i; };
@@ -31,8 +34,15 @@ export function words(g: Graph, id: string, lang: string): string[] {
         if (x.signIn) out.push(`Whoever uses it signed in at most ${spanText(x.signIn.maxAgeMs)} ago${x.signIn.factors.length ? `, with ${and(x.signIn.factors, 'or')}` : x.signIn.secondFactor ? ', with a second factor' : ''}.`);
         const help = x.help[lang] ?? x.help['en']; if (help) out.push(`Its form says: “${help}”`);
         if (x.transitions) out.push(`Only while it is ${and(x.transitions.from, 'or')}.`);
+        for (const r of x.reads) { const other = L(`agg:${r.context}.${r.aggregate}`), by = readInput(r), own = readField(r); if (own) out.push(`Looks at the ${other} this ${a.name} names (${spaced(own)}): whoever uses it doesn’t say which one.`); else if (by) out.push(`Looks at the ${other} whoever uses it names (${spaced(by)}).`); }
         for (const s of x.skips) out.push(`Does nothing if ${say(s)}.`);
         for (const q of x.guards) { const err = c.errors.find(e => e.name === q.error.name && e.aggregate === q.error.aggregate); out.push(`${q.condition ? `Refused unless ${say(q.condition)}` : 'Checked by C# code'}: “${err?.labels[lang] ?? err?.labels['en'] ?? q.error.name}”`); }
+        if (!x.internal && x.inputs.some(f => isTextType(f.type))) out.push('Takes a request as long as the longest text; commands without one take a short one.');
+        for (const w of textWrites(a, x)) if (w.field.text !== undefined && w.field.text !== 'code') {
+            const r = w.field.text, looked = [...(r.targets ?? []).map(t => `a ${t}`), ...(r.images ? ['a picture'] : []), ...(r.blocks || r.inlines ? ['what a block of the application’s own names'] : [])];
+            out.push(`Refused when ${spaced(w.input)} has something new that ${spaced(w.field.name)} may not hold; what was there may stay.`); if (looked.length) out.push(`Whether the things it newly names (${and(looked)}) are there for this person is looked up by C# code (KnownTargets).`);
+            if (r.images) out.push('What it records keeps the pictures of its text; an upload that nothing keeps is deleted after a while.');
+        }
         x.emits.forEach(e => { const i = g.eventOf(c, x, e), to = g.events.get(i)?.e.to; out.push(`${e.when ? `If ${say(e.when)}, r` : e.otherwise ? 'Otherwise r' : 'R'}ecords ${L(i)}${to ? `; the ${a.name} becomes ${to}` : ''}.`); });
         if (x.inCode || x.does || x.loads) out.push('Part of it is written by hand in C#.');
     } else if (ev) {
@@ -48,6 +58,7 @@ export function words(g: Graph, id: string, lang: string): string[] {
         if (a.perTenant) out.push('There is one per tenant.');
         for (const u of a.unique) out.push(`No two share the same ${and(u.fields.map(spaced))}${u.released.length ? `, until ${and(u.released, 'or')}` : ''}.`);
         if (a.frozen) out.push(`Once ${and(a.frozen.states, 'or')}, nothing changes it any more.`);
+        for (const f of [...a.fields, ...a.entities.flatMap(e => e.fields)]) if (isTextType(f.type) && f.text !== undefined) out.push(holds(f));
         const refs = a.fields.filter(f => f.type.kind === 'id'); if (refs.length) out.push(`Points to ${and([...new Set(refs.map(f => f.type.kind === 'id' ? N(`agg:${f.type.context}.${f.type.aggregate}`) : ''))])}.`);
         void c;
     } else if (li || vi) {
@@ -77,11 +88,12 @@ export interface Smell { id: string; text: string; group: string }
 /** What stands out: things the model allows but that lead nowhere. */
 export function smells(g: Graph): Smell[] {
     const s: Smell[] = [], hits = g.p.coverage.hits, tests = g.p.coverage.total > 0;
-    for (const [id, { c, x }] of g.commands) {
+    for (const [id, { c, x, a }] of g.commands) {
         if (!g.runners(id).length && !x.internal && !x.reactsTo && !x.schedule) s.push({ id, text: 'No role may run it', group: 'Leads nowhere' });
         else if (!x.internal && !x.schedule && !x.reactsTo && !g.screensOf(x.name, c.name).length) s.push({ id, text: 'Only through the API', group: 'On no screen' });
         if (tests) for (const q of x.guards) if (!hits[`guard:${id.slice(4)}.${q.name}:refused`]) s.push({ id, text: `No test is refused by “${spaced(q.name)}”`, group: 'Not tested' });
         if (x.inCode || x.does || x.loads || x.guards.some(q => q.inCode)) s.push({ id, text: 'Partly written in C#', group: 'Written in C#' });
+        else if (textWrites(a, x).some(w => looksUp(w.field))) s.push({ id, text: 'What a text leads to is looked up in C#', group: 'Written in C#' });
     }
     for (const c of g.p.model.contexts) for (const r of c.rules) if (r.inCode) s.push({ id: `rule:${c.name}.${r.name}`, text: `Rule in C#, ${r.examples.length} examples`, group: 'Written in C#' });
     for (const [id, { a, e }] of g.events) { if (!g.raisedBy(id).length && e.name !== 'Started') s.push({ id, text: 'Nothing raises it', group: 'Leads nowhere' }); void a; }

@@ -17,6 +17,7 @@
     import Playing from '../Playing.svelte';
     import Scenario from '../Scenario.svelte';
     import { standIns } from '../standins';
+    import { isTextType } from '../texts';
     import { keep, kept } from '../kept';
     import Out from '../Out.svelte';
     import { PeopleWindows } from '../windows.svelte';
@@ -169,7 +170,7 @@
     {#if now}{#key now.key}<div class="say {now.kind}"><b>{now.title}</b><span>{now.sub}</span>{#if now.ms}<time>{now.ms < 10 ? now.ms.toFixed(1) : Math.round(now.ms)} ms</time>{/if}
         {#if event && (!playing || shown === all.length)}<span class="fires"><button onclick={() => { ask({ what: 'again', event: event['id'] }); }}>Deliver again</button><button onclick={() => { firing = event; if (!alone) tab = null; }}>As if …</button></span>{/if}
         {#if mode === 'live' && now.kind === 'call' && outside.some(s => s.calls.some(c => c.waits && c.n === now.m['call']))}<span class="fires"><button onclick={() => { show(`~${now.m['system']}`); }}>Answer it</button></span>{/if}</div>{/key}{/if}
-    {#if firing}{#key firing['id']}<Fire event={firing} title={String(firing['type']).split(/[.+]/).at(-1)!} {ask} close={() => { firing = null; }} />{/key}{/if}
+    {#if firing}{#key firing['id']}<Fire event={firing} title={String(firing['type']).split(/[.+]/).at(-1)!} texts={Object.fromEntries(g.events.get(`evt:${String(firing['type']).replaceAll('+', '.')}`)?.e.fields.filter(f => isTextType(f.type)).map(f => [f.name, f.type.optional === true]) ?? [])} {ask} close={() => { firing = null; }} />{/key}{/if}
 </div>{#if alone}{@render details()}{/if}</div>{/snippet}
 {#if mode === 'none'}<p class="empty">{g.p.title} doesn’t run here. Start it beside its model with <code>tarol-lens live</code>.</p>
 {:else}<div class="live whole">

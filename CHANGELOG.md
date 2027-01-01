@@ -10,6 +10,26 @@ Changelog; versions move in lockstep with Tarol. A pre-release has the section o
 The first version meant to be installed; its first pre-release is `0.8.0-beta.9`, built with the Tarol of that version (lockstep).
 A pre-release is built with the Tarol of its own version; `0.8.0-beta.10` needs at least that one, whose reaction worker leaves out what is slow.
 
+### In 0.8.0-beta.17: formatted texts, and who did what at the same moment
+
+Built with Tarol `0.8.0-beta.17`.
+
+- Reads and plays models with `FormattedText`, `mark(…)` and `reads … at` a stored field. A model with `mark` stopped the lens.
+- A formatted text is shown as its words, on the timeline, in the picture and in *Play*. In *Play* and *As if …* it is written line by line, a paragraph
+  each, and `startedFrom` is filled with the mark of the text that is there.
+- What plain paragraphs must keep to (length, hidden characters) is checked as the product does. Whether a new heading, list, link or picture is allowed
+  only the product says; the lens says that, with the reason, and doesn't count it as agreed.
+- `tarol-lens test` gives a text as its words, as the generated .NET tests do.
+- A refusal says which input and which part of a text it is about (*refused: Text.NotAllowed in text, at “Too deep”*).
+- The inspector says what a text may hold, what of it is looked up in C# (`KnownTargets`), what a command reads through its aggregate, and that its
+  pictures are kept.
+- Recorded tests: what was typed into an editor of formatted text is there as words. A chosen file is a comment now; it was a step that could not run. What a
+  test can't name (the mark of a stored text, looks) is a comment too. What follows from such a step is left out as well, and said: the test used to go on
+  as if it had happened, and then failed on a correct product.
+- Two changes at the same moment keep their own events, also when both are about one thing and only one of them is saved. They could be swapped, which
+  showed as a difference between product and model. They stand in the order in which they saw each other. On PostgreSQL a change could also be shown
+  before its events were readable, and looked as if it had recorded nothing.
+
 ### In 0.8.0-beta.16: the new words of the language
 
 Built with Tarol `0.8.0-beta.16`.

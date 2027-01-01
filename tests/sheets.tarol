@@ -1,0 +1,103 @@
+context Sheets
+
+/// Formatted texts as the example doesn't have them: an optional one, one in an entity, one whose rules are in code, one set by `apply`, and a copy.
+aggregate Sheet {
+  title: String
+  front: FormattedText (bold, max 20)
+  back: FormattedText? (max 20)
+  free: FormattedText (rules in code)
+  /// The copy it has, if it has one.
+  copy: Copy?
+  derived frontMark: String = mark(front)
+
+  /// Its text is called as the sheet's, and may hold less.
+  entity Note in notes {
+    front: FormattedText (max 10)
+    event Noted creates { front: FormattedText }
+  }
+
+  event Started { title: String }
+  event Written { front: FormattedText  back: FormattedText? }
+  event Turned { words: FormattedText  apply back <- event.words }
+
+  error FrontTaken conflict en "Somebody has written the front."
+  error BackTaken conflict en "Somebody has written the back."
+}
+
+aggregate Copy {
+  sheet: Sheet
+  text: FormattedText (bold, max 20)
+  textMark: String
+  event Made { sheet: Sheet  text: FormattedText  textMark: String }
+}
+
+command StartSheet creates Sheet { title: String  emits Started from input }
+
+command WriteSheet on Sheet {
+  front: FormattedText
+  back: FormattedText?
+  startedFrom: String
+  guard current: input.startedFrom == frontMark raises FrontTaken
+  emits Written from input
+}
+
+/// Its text has another name in the event than in the state.
+command TurnSheet on Sheet {
+  words: FormattedText
+  guard blank: back == null raises BackTaken
+  emits Turned from input
+}
+
+command NoteOnSheet on Sheet { front: FormattedText  emits Note.Noted from input }
+
+/// It reads what the sheet names: one that was never copied names none, and that is fine.
+command RenameSheet on Sheet {
+  title: String
+  reads Copy at copy
+  emits Started from input
+}
+
+command CopySheet creates Copy internal {
+  sheet: Sheet
+  text: FormattedText
+  textMark: String
+  reactsTo Sheet.Written { sheet <- event.stream  text <- event.front  textMark <- mark(event.front) }
+  emits Made from input
+}
+
+role Clerk { can execute StartSheet, WriteSheet, TurnSheet, NoteOnSheet, RenameSheet  can read Sheet, Copy }
+
+test AnOptionalTextIsAbsent {
+  given StartSheet { title <- "A" } -> sheet
+  when TurnSheet { words <- "Back." } on sheet
+  then emits Turned
+}
+test AnotherTextIsThere {
+  given StartSheet { title <- "A" } -> sheet
+  given TurnSheet { words <- "Back." } on sheet
+  when TurnSheet { words <- "Again." } on sheet
+  then error BackTaken
+}
+test ATextByAnotherNameKeepsToItsRules {
+  given StartSheet { title <- "A" } -> sheet
+  when TurnSheet { words <- "Longer than the back may be." } on sheet
+  then error "Text.TooLong"
+}
+test ANoteIsShort {
+  given StartSheet { title <- "A" } -> sheet
+  given WriteSheet { front <- "Eleven char"  startedFrom <- "81643a8cb1b8d458" } on sheet
+  when NoteOnSheet { front <- "Eleven char" } on sheet
+  then error "Text.TooLong"
+}
+test WhatIsNotNamedIsNotRead {
+  given StartSheet { title <- "A" } -> sheet
+  when RenameSheet { title <- "B" } on sheet
+  then emits Started
+}
+test ASheetIsCopied {
+  given StartSheet { title <- "A" } -> sheet
+  when WriteSheet { front <- "Front."  startedFrom <- "81643a8cb1b8d458" } on sheet
+  then emits Written
+  then reactions
+  then emits Made
+}
