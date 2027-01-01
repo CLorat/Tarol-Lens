@@ -263,18 +263,25 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
     // Tarol writes times to the minute: what counts is the time that went by, so a started minute counts whole and a few seconds count as none.
     const minute = (at: number) => { first ||= at; const gone = at - first; return new Date(Math.floor(first / 6e4) * 6e4 + (gone < 6e4 ? 0 : Math.ceil(gone / 6e4) * 6e4)).toISOString().slice(0, 16); };
     const of = (s: Step) => steps.filter(e => e.of === s.m.n), fired = new Set(steps.filter(s => s.kind === 'fire' && s.m['how'] === 'as-if').map(s => s.m['id']));
-    const emits = (e: Step) => { const ev = g.events.get(e.ref!)!, d = Object.entries(e.m['data'] as Record<string, unknown>).filter(([, v]) => v !== null && !(typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) && !Array.isArray(v) && typeof v !== 'object' && !(typeof v === 'string' && /^[0-9a-f]{8}-/.test(v) && !bound.has(v))); return `  then emits ${ev.entity ? ev.entity + '.' : ''}${e.title}${d.length ? ` { ${d.map(([k, v]) => `${k} <- ${typeof v === 'string' && bound.has(v) ? bound.get(v) : lit(v, enums)}`).join('  ')} }` : ''}`; };
     /** The marks of every text that was recorded; that of an empty one is always the same. */
     const texts = new Set(steps.filter(s => s.kind === 'event').flatMap(s => Object.values(s.m['data'] as Record<string, unknown>).filter(isText).map(t => new Formatted(t).mark))); texts.delete(emptyText.mark);
+    const emits = (e: Step) => { const ev = g.events.get(e.ref!)!, d = Object.entries(e.m['data'] as Record<string, unknown>).filter(([, v]) => v !== null && !(typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) && !Array.isArray(v) && typeof v !== 'object' && !(typeof v === 'string' && (/^[0-9a-f]{8}-/.test(v) && !bound.has(v) || texts.has(v)))); return `  then emits ${ev.entity ? ev.entity + '.' : ''}${e.title}${d.length ? ` { ${d.map(([k, v]) => `${k} <- ${typeof v === 'string' && bound.has(v) ? bound.get(v) : lit(v, enums)}`).join('  ')} }` : ''}`; };
+    /** What happened and became a comment: the streams it changed, its events, and its aggregates. Whoever saw any of it does something else in the test, so that is a comment too. */
+    const lost = { streams: new Set<string>(), events: new Set<string>(), types: new Set<string>() };
+    const lose = (real: Step[]) => { for (const e of real) { lost.streams.add(e.m['stream']); lost.events.add(e.m['id']); const t = g.events.get(e.ref ?? '')?.a.name; if (t) lost.types.add(t); } };
+    const follows = (x: CommandIR, a: AggregateIR, s: Step | undefined, ask: Step | undefined, real: Step[]) => lost.streams.size > 0 && (
+        [...real.map(e => e.m['stream'] as string), ...Object.keys((s?.m['loaded'] ?? {}) as object), ...JSON.stringify([ask?.m['path'], ask?.m['body']]).match(/[0-9a-f]{8}-[0-9a-f-]{27}/g) ?? []].some(i => lost.streams.has(i))
+        || real.some(e => lost.events.has(e.m['causation'])) || a.unique.length > 0 && lost.types.has(a.name) || !!x.count || !!x.loads);
     const unknown = (a: AggregateIR) => `${/^[AEIOU]/.test(a.name) ? 'an' : 'a'} ${a.name} that no step of this test created`;
-    const step = (x: CommandIR, a: AggregateIR, ask: Step | undefined, real: Step[], refusal: Step | undefined, at: number) => {
+    const step = (x: CommandIR, a: AggregateIR, s: Step | undefined, ask: Step | undefined, real: Step[], refusal: Step | undefined, at: number) => {
         const body = (ask?.m['body']?.input ?? ask?.m['body'] ?? {}) as Record<string, unknown>; who = real[0] ? actor(real[0].m['who']) : ask?.m['by'] ?? who;
         const given = Object.entries(body).filter(([k, v]) => v !== null && x.inputs.some(i => i.name === k) && (typeof v !== 'object' || isText(v))), stream = real[0]?.m['stream'] ?? /[0-9a-f-]{36}/.exec(ask?.m['path'] ?? '')?.[0];
         const binds = x.kind === 'create' && real.length ? nameFor(a.name, taken) : undefined, on = stream && bound.get(stream);
-        if (x.kind === 'change' && stream && !on && !a.perTenant) { out.push(`  // Here ${who} ran ${x.name} on ${unknown(a)}${refusal ? `, refused with ${refusal.m['code']}` : ''}: the language can't name it yet.`); return; }
-        const code = String(refusal?.m['code'] ?? ''), name = code.split('.').at(-1)!, started = marks(x, a), here = (why: string) => { out.push(`  // Here ${who} ran ${x.name}${on ? ` on ${on}` : ''}${refusal ? `, refused with ${code}` : ''}: ${why}`); };
+        if (x.kind === 'change' && stream && !on && !a.perTenant) { out.push(`  // Here ${who} ran ${x.name} on ${unknown(a)}${refusal ? `, refused with ${refusal.m['code']}` : ''}: the language can't name it yet.`); lose(real); return; }
+        const code = String(refusal?.m['code'] ?? ''), name = code.split('.').at(-1)!, started = marks(x, a), here = (why: string) => { out.push(`  // Here ${who} ran ${x.name}${on ? ` on ${on}` : ''}${refusal ? `, refused with ${code}` : ''}: ${why}`); lose(real); };
+        if (follows(x, a, s, ask, real)) { here(`it follows from what is only a comment above, so this test can't do it.`); return; }
         // the mark of a text is made from the ids of its parts, which are new ones whenever a test runs
-        if (given.some(([k, v]) => started.has(k) && texts.has(String(v)) && !x.guards.some(q => refusal && q.error.name === name && marks({ ...x, guards: [q] }, a).has(k)))) { here(`it goes on from a text that was there, and the language can't name the mark of one yet.`); return; }
+        if (given.some(([k, v]) => started.has(k) && texts.has(String(v)) && !x.guards.some(q => refusal && q.error.name === name && marks({ ...x, guards: [q] }, a).has(k)))) { here(`it goes on from a text that was there, and the language can't name the mark of one yet.${real.length ? ' What follows from it is left out too.' : ''}`); return; }
         const more = given.flatMap(([k, v]) => isText(v) && (paragraphsOf(v)?.length ?? 2) > 1 ? [k] : []);
         if (more.length && /^(Text|File)\./.test(code)) { here(`it was about what ${more.join(', ')} held, and a test gives a formatted text as words.`); return; }
         for (const k of more) out.push(`  // ${k} had more than one plain paragraph: a test gives a formatted text as words, so here it is one paragraph.`);
@@ -292,7 +299,7 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
     if (base.length) { out.push(`  from ${after!.test}`); for (const [n, id] of Object.entries(after!.names ?? {})) bound.set(id, n); before = Math.max(0, ...base.filter(s => s.kind === 'event').map(s => Date.parse(String(s.m.at)))); }
     for (const s of base.length ? own : steps) {
         // refused before the change was looked at: whoever asked may not
-        if (s.kind === 'ask' && g.commands.has(s.ref ?? '')) { const no = steps.find(q => q.kind === 'refused' && q.m['trace'] === s.m['trace']), { x, a } = g.commands.get(s.ref!)!; if (no && !steps.some(q => q.kind === 'command' && q.m['trace'] === s.m['trace'])) { alone = ''; ran = false; step(x, a, s, [], no, before || +s.m.at); } continue; }
+        if (s.kind === 'ask' && g.commands.has(s.ref ?? '')) { const no = steps.find(q => q.kind === 'refused' && q.m['trace'] === s.m['trace']), { x, a } = g.commands.get(s.ref!)!; if (no && !steps.some(q => q.kind === 'command' && q.m['trace'] === s.m['trace'])) { alone = ''; ran = false; step(x, a, undefined, s, [], no, before || +s.m.at); } continue; }
         if (s.kind === 'fire') { out.push(`  // Here ${s.title} ${s.m['how'] === 'again' ? 'was delivered a second time' : `was fired as if it had happened (${JSON.stringify(Object.fromEntries(Object.entries(s.m['data'] as Record<string, unknown>).map(([k, v]) => [k, isText(v) ? plainOf(v) : v])))})`}: the language can't say that yet.`); continue; }
         if (s.kind === 'call') { const a = steps.find(r => r.m.t === 'reply' && r.m['call'] === s.m['call']); out.push(`  // Here ${s.m['title']} was asked “${s.title}”${a ? ` and answered “${a.title}”` : ''}: the language can't say that yet.`); continue; }
         if (s.kind === 'send') { out.push(`  // Here ${s.m['title']} sent “${s.title}”${s.m['again'] ? ' once more' : ''}: the language can't say that yet.`); continue; }
@@ -300,15 +307,17 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
         if ((s.kind === 'command' || s.kind === 'react') && !s.ref && of(s).length) {
             const real = of(s), at = Date.parse(String(real[0]!.m.at)), on = bound.get(real[0]!.m['stream']), { x: like, a } = (s.like ? g.commands.get(s.like) : undefined) ?? {}; ran = false; alone = ''; before = at;
             out.push(`  // ${s.title} is written by hand${like ? `; ${like.name} records the same${on || like.kind === 'create' ? '' : `, on ${unknown(a!)}`}` : `, and the model has nothing that records ${real.map(e => e.title).join(', ')}`}.`);
-            if (like && on) out.push(`  given ${like.name} on ${on} at ${minute(at)}`, ...real.slice(0, 2).map(emits)); continue;
+            if (like && on && !follows(like, a!, s, undefined, real)) out.push(`  given ${like.name} on ${on} at ${minute(at)}`, ...real.slice(0, 2).map(emits)); else lose(real); continue;
         }
-        if (s.kind !== 'command' && s.kind !== 'react' || !g.commands.has(s.ref ?? '') || s.m.t === 'fired' || fired.has(of(s)[0]?.m['causation'])) continue;
+        if (s.kind !== 'command' && s.kind !== 'react' || !g.commands.has(s.ref ?? '') || s.m.t === 'fired') continue;
+        if (fired.has(of(s)[0]?.m['causation'])) { lose(of(s)); continue; }
         const { x, a } = g.commands.get(s.ref!)!, real = of(s), at = real[0] ? Date.parse(String(real[0].m.at)) : Date.parse(s.m['now'] ?? '') || before, skipped = before && at - before > 30 * 6e4;
+        if (s.kind === 'react' && follows(x, a, s, undefined, real)) { if (real.length) { out.push(`  // Here ${x.name} ran by itself and recorded ${real.map(e => e.title).join(', ')}: it follows from what is only a comment above, so this test can't do it.`); lose(real); } continue; }
         // one "then reactions" runs everything that is due, however many clicks it took; a click on one alone is "then runs"
         if (s.kind === 'react' && s.alone && !skipped) { if (alone !== x.name) out.push(`  then runs ${x.name}`); alone = x.name; ran = false; out.push(...follow(s, real)); before = at; continue; }
         alone = '';
         if (s.kind === 'react') { if (skipped) { const h = Math.round((at - before) / 36e5); out.push(`  later ${h % 24 ? `${h} h` : `${h / 24} d`}`); } else if (!ran) out.push('  then reactions'); ran = true; out.push(...follow(s, real)); before = at; continue; }
-        ran = false; step(x, a, askOf(steps, s), real, steps.find(q => q.kind === 'refused' && q.story === s.story && q.m['trace'] === s.m['trace']), at); before = at;
+        ran = false; step(x, a, s, askOf(steps, s), real, steps.find(q => q.kind === 'refused' && q.story === s.story && q.m['trace'] === s.m['trace']), at); before = at;
     }
     // where the model names the people of its tests, everybody has to be one of them
     const roles = g.p.model.contexts.flatMap(c => c.roles), theirs = new Set(g.p.model.contexts.flatMap(c => c.people.map(p => p.name)));

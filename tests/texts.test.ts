@@ -136,6 +136,13 @@ test('several people save one text at the same moment: the one who did is named,
     const recorded = modelTest(g, steps, Object.fromEntries(people.map(p => [p, ['mechanic']]))), again = await loadTexts([...files, { path: 'recorded.tarol', text: `context Rentals\n\n${recorded}` }]); assert.deepEqual(again.diagnostics.filter(d => d.severity === 'error').map(d => d.message), []);
     const [t] = testsOf(again.model, ['Recorded']); assert.deepEqual(new World(again.model, standIns).test(t!.context, t!.test), { ok: true });
 });
+test('a recorded test leaves out what follows from a step it can’t say, and passes', async () => {
+    const from = stage.log.at(-1)!.n, id = await guide(), none = { v: 1, parts: [] } as RawText, a = typed('A.'), b = typed('B.'), write = async (text: RawText, was: RawText, g = id) => (await ask('POST', `/repair-guides/${g}/write-repair-guide`, { text, startedFrom: new Formatted(was).mark })).status;
+    // the third write goes on from an empty text again, which the test could say; but there its guide still has the first one
+    assert.deepEqual([await write(a, none), await write(none, a), await write(b, none), await write(b, none, await guide())], [204, 204, 204, 204]); await settled();
+    const { g, steps } = read(from), recorded = modelTest(g, steps, { mo: ['mechanic'] }); assert.equal(recorded.match(/^ {2}given WriteRepairGuide/gm)?.length, 2); assert.equal(recorded.match(/^ {2}\/\/ Here mo ran WriteRepairGuide/gm)?.length, 2, recorded);
+    const again = await loadTexts([...files, { path: 'recorded.tarol', text: `context Rentals\n\n${recorded}` }]), [t] = testsOf(again.model, ['Recorded']); assert.deepEqual(new World(again.model, standIns).test(t!.context, t!.test), { ok: true }); const played = await new Play(stage, url, again.model, t!.context, t!.test).all(); assert.equal(played.outcome, 'passed', played.why);
+});
 test('a command with a text takes a long request, and no other does', async () => {
     const id = await guide(), long = (bytes: number) => ({ v: 1, parts: [{ id: 'aaaaaa', kind: 'paragraph', runs: [{ text: 'x'.repeat(bytes) }] }] });
     const r = await ask('POST', `/repair-guides/${id}/write-repair-guide`, { text: long(190_000), startedFrom: emptyText.mark }); assert.deepEqual([r.status, r.code], [400, 'Text.TooLong'], 'it was read whole, and its rules were asked');
