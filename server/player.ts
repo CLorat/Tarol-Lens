@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { routeOf, type AggregateIR, type CommandIR, type ContextIR, type GrantIR, type ListConditionIR, type LiteralIR, type ModelIR, type TestIR, type TestStepIR, type TestValueIR, type TypeIR } from '../../Tarol-Language/packages/language/src/ir.ts';
 import { nameFor } from '../app/src/model.ts';
 import { onStage } from '../app/src/people.ts';
+import { isText, isTextType, ofParagraphs, plainOf } from '../app/src/texts.ts';
 import { Stage, type Message, type Person } from './stage.ts';
 
 export type Outcome = 'passed' | 'failed' | 'unplayable';
@@ -35,7 +36,9 @@ export function agrees(got: unknown, want: unknown): boolean {
     // a value object with one member is written as the member
     return typeof got === 'number' && typeof want === 'string' && String(got) === want;
 }
-const show = (v: unknown) => v === null || v === undefined ? 'nothing' : typeof v === 'string' ? v : JSON.stringify(v);
+const show = (v: unknown) => v === null || v === undefined ? 'nothing' : typeof v === 'string' ? v : isText(v) ? `“${plainOf(v)}”` : JSON.stringify(v);
+/** A test gives a formatted text as its words: one paragraph, with an id nobody knows, as the .NET test makes it. */
+const asText = (v: unknown) => typeof v === 'string' ? ofParagraphs([v], undefined, () => randomBytes(4).toString('hex')) : v ?? null;
 
 /**
  * The person each name of the test is on the product: with the roles the model declares for them, otherwise the fewest that may do what
@@ -126,7 +129,7 @@ export class Play {
     private body(x: CommandIR, values: TestValueIR[]) {
         const given = new Map(values.map(v => [v.field, this.value(v)])), isPhoto = (t: TypeIR) => t.kind === 'builtin' && t.name === 'Photo';
         if (x.inputs.some(f => isPhoto(f.type) && given.get(f.name))) throw new Unplayable('it gives a photo, and a test of the model has no file');
-        return { photo: x.inputs.some(f => isPhoto(f.type)), values: Object.fromEntries(x.inputs.filter(f => !isPhoto(f.type) && (given.has(f.name) || f.type.optional)).map(f => [f.name, given.get(f.name) ?? null])) as Record<string, unknown> };
+        return { photo: x.inputs.some(f => isPhoto(f.type)), values: Object.fromEntries(x.inputs.filter(f => !isPhoto(f.type) && (given.has(f.name) || f.type.optional)).map(f => [f.name, isTextType(f.type) ? asText(given.get(f.name)) : given.get(f.name) ?? null])) as Record<string, unknown> };
     }
 
     private async run(s: Extract<TestStepIR, { kind: 'given' | 'when' }>): Promise<string> {

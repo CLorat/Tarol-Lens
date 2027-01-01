@@ -1,6 +1,7 @@
 // The pictures: each builds cards with pins and wires from the graph, laid out for its own question.
 import { layered, type Box, type Link } from './layout.js';
 import { Graph, exprText, typeText, spaced, paths, type Kind } from './model.js';
+import { textWrites } from './texts.js';
 import type { ExprIR, TypeIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 export interface Row { id: string; text: string; note?: string; tone?: 'rule' | 'calc' | 'exec' | 'muted' | 'real' | 'held' | 'broken'; left?: string; right?: string; ref?: string; pii?: boolean }
 export interface Card { id: string; ref?: string; kind: Kind | 'start' | 'more'; title: string; sub?: string; rows: Row[]; x: number; y: number; w: number; h: number; shape?: 'card' | 'chip' | 'state' | 'dot' | 'agg'; head: number; data?: unknown }
@@ -95,6 +96,7 @@ export function flowPicture(g: Graph, start: string, o: FlowOptions): Picture {
             for (const s of x.skips) rows.push({ id: `s:${rows.length}`, text: 'nothing to do', note: `if ${exprText(s)}`, tone: 'muted' });
             if (x.transitions) rows.push({ id: 't:', text: 'only when', note: x.transitions.from.join(' or '), tone: 'rule' });
             for (const q of x.guards) rows.push({ id: `g:${q.name}`, text: spaced(q.name), note: `else ${q.error.name}`, tone: 'rule', ref: `guard:${id.slice(4)}.${q.name}` });
+            for (const w of textWrites(a, x)) if (w.field.text !== 'code') rows.push({ id: `x:${w.input}`, text: `${w.input} holds only what it may`, note: 'else Text.…', tone: 'rule', ref: `field:${c.name}.${a.name}.${w.entity ? `${w.entity}.` : ''}${w.field.name}` });
         }
         x.emits.forEach((e, n) => rows.push({ id: `e:${n}`, text: e.when ? 'if ' + exprText(e.when) : e.otherwise ? 'else' : '', note: e.event, tone: 'exec', right: 'exec' }));
         cards.set(id, card({ id, ref: id, kind: x.reactsTo && x.internal ? 'react' : 'cmd', title: x.name, sub: `${x.kind === 'create' ? 'creates' : 'on'} ${a.name}${x.schedule ? ' · ' + x.schedule.cron : ''}`, rows, w: 286 }));

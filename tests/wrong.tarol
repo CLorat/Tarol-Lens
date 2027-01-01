@@ -63,3 +63,19 @@ test AReactionIsRefused {
   when MarkRentalOverdue on ride at 2026-11-03T10:00
   then emits MarkedOverdue
 }
+test ATextThatIsTaken {
+  given AddRepairGuide { title <- "Change a tube" } by mo -> guide
+  when WriteRepairGuide { text <- "Take the wheel off."  startedFrom <- "81643a8cb1b8d458" } on guide by mo
+  then error "Text.TooLong"
+}
+test ATextThatIsNotTaken {
+  given AddRepairGuide { title <- "Change a tube" } by mo -> guide
+  when WriteRepairGuide { text <- "Take the wheel off."  startedFrom <- "of another text" } on guide by mo
+  then emits TextWritten
+}
+test TheSameWordsAreAnotherText {
+  given AddRepairGuide { title <- "Change a tube" } by mo -> guide
+  given WriteRepairGuide { text <- "Take the wheel off."  startedFrom <- "81643a8cb1b8d458" } on guide by mo
+  when WriteRepairGuide { text <- "Take the wheel off."  startedFrom <- "81643a8cb1b8d458" } on guide by mo
+  then emits nothing
+}

@@ -1,6 +1,7 @@
 // What a running product says (the browser's agent, the host's probe), read as steps of the model.
 import { nameFor, spaced, type Graph } from './model';
 import { World, Time, NeedsCode, type Run, type StandIns, type Value } from './interp';
+import { Formatted, emptyText, isText, marks, paragraphsOf, plainOf, problemAt, textJson, textProblem } from './texts';
 import type { AggregateIR, CommandIR } from '../../../Tarol-Language/packages/language/src/ir.js';
 export interface Msg { n: number; s: number; t: string; at: number | string; [k: string]: any }
 export type StepKind = 'act' | 'ask' | 'command' | 'refused' | 'event' | 'fire' | 'react' | 'list' | 'read' | 'check' | 'call' | 'reply' | 'send' | 'odd';
@@ -24,7 +25,7 @@ export const workName = (reaction: string) => reaction.replace(/^(effect|publish
 /** User:ada → ada, Service:webhook:payments → payments, System:Reactions.IssueInvoice (for ada) → IssueInvoice (for ada). */
 export const actor = (who: unknown) => String(who).replace(/^(User|Service:webhook|System:Reactions|System):/, '').replace(/^Reactions\./, '');
 const kebab = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
-export const show = (v: unknown): string => v === null || v === undefined || v === '' ? '–' : typeof v === 'string' ? /^\d{4}-\d\d-\d\dT/.test(v) ? v.slice(0, 16).replace('T', ' ') : /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(v) ? '…' + v.slice(-6) : v : Array.isArray(v) ? v.length ? v.map(show).join(', ') : '–' : typeof v === 'object' ? Object.values(v).map(show).join(' · ') : String(v);
+export const show = (v: unknown): string => v === null || v === undefined || v === '' ? '–' : typeof v === 'string' ? /^\d{4}-\d\d-\d\dT/.test(v) ? v.slice(0, 16).replace('T', ' ') : /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(v) ? '…' + v.slice(-6) : v : Array.isArray(v) ? v.length ? v.map(show).join(', ') : '–' : isText(v) ? plainOf(v) || '–' : typeof v === 'object' ? Object.values(v).map(show).join(' · ') : String(v);
 const values = (o: Record<string, unknown> | null | undefined) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, show(v)]));
 
 export class Reader {
@@ -82,7 +83,8 @@ export class Reader {
                 if (m['method'] === 'GET') { this.put({ when: +m.at, kind: 'odd', ...(ref ? { ref } : {}), title: `${m['status']} ${ref ? this.g.items.get(ref)!.name : m['path'].replace(/^\/api/, '').replace(/[0-9a-f-]{30,}/g, '…')}`, sub: m['code'] ?? 'the page could not read it', story, lane: who, m }); return; }
                 const c = ref && this.g.commands.get(ref), code = String(m['code'] ?? m['status']), name = code.split('.').at(-1)!;
                 const guard = c && c.x.guards.find(x => x.error.name === name), err = c ? c.c.errors.find(e => e.name === name) : undefined;
-                this.put({ when: +m.at, kind: 'refused', ...(ref ? { ref } : {}), title: err?.labels['en'] ?? code, sub: guard ? `refused by “${spaced(guard.name)}”` : `refused: ${code}`, ...(guard ? { rule: `g:${guard.name}` } : {}), story, lane: product, m });
+                const at = problemAt(m['detail']?.errors, q?.['body']?.input ?? q?.['body']);
+                this.put({ when: +m.at, kind: 'refused', ...(ref ? { ref } : {}), title: err?.labels['en'] ?? textProblem(code) ?? code, sub: at ? `refused: ${code} in ${at.input}${at.part ? `, at “${at.part.length > 60 ? `${at.part.slice(0, 60)}…` : at.part}”` : ''}` : guard ? `refused by “${spaced(guard.name)}”` : `refused: ${code}`, ...(at ? { rule: `x:${at.input}` } : guard ? { rule: `g:${guard.name}` } : {}), story, lane: product, m });
             } else if (m['method'] === 'GET' && this.wrote.size && ref && q) this.put({ when: +m.at, kind: 'read', ref, title: this.g.items.get(ref)!.name, sub: q['by'] ? `${q['by']} reads${m['rows'] !== undefined ? ` ${m['rows']} row${m['rows'] === 1 ? '' : 's'}` : ' it'}` : m['rows'] !== undefined ? `the page shows ${m['rows']} row${m['rows'] === 1 ? '' : 's'}` : 'the page shows it', ms: m['ms'], story, lane: who, m });
         } else if (m.t === 'event') this.loose.push(m['change'] && this.ended.has(m['change']) ? { ...m, change: null } : m);
         else if (m.t === 'span' && m['tags']['tarol.change']) {
@@ -165,24 +167,26 @@ export class Reader {
 // ---- the same steps in the model's interpreter: do product and model agree? ----
 /** `left`: what could not be compared, and why. The model starts from nothing: it can't know what was there before the lens looked, nor what C# decides. */
 export interface Verdict { same: number; of: number; differs: string[]; left: string[] }
+/** The request a change answers: of the same trace, else the last one of its command before it. */
+const askOf = (steps: Step[], s: Step) => steps.find(a => a.kind === 'ask' && a.ref === s.ref && a.m['trace'] && a.m['trace'] === s.m['trace']) ?? steps.findLast(a => a.kind === 'ask' && a.ref === s.ref && a.when <= s.when + 5);
 /** The values of an "as if" event that differ from the event it copies. */
 const changed = (was: Record<string, unknown>, is: Record<string, unknown>) => Object.entries(is).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k]));
 export function compare(g: Graph, steps: Step[], standIns: StandIns, people: Record<string, string[]> = {}): Verdict {
     const w = new World(g.p.model, standIns), ids = new Map<string, string>(), out: Verdict = { same: 0, of: 0, differs: [], left: [] }; let who = 'someone';
     /** The changes that were left out: what follows from them can't be compared either. */ const lost = new Set<number>();
     const time = (s: Step) => { const e = steps.find(x => x.of === s.m.n); return e ? Date.parse(String(e.m.at)) : s.m['now'] ? Date.parse(s.m['now']) : w.now; };
-    const agree = (a: Value | undefined, b: unknown): boolean => a instanceof Time ? typeof b === 'string' && Math.abs(Date.parse(b) - a.ms) < 2000 : typeof b === 'string' && ids.has(b) ? ids.get(b) === a : Array.isArray(a) && Array.isArray(b) ? a.length === b.length : (a === null || a === undefined) ? b === null || b === undefined : typeof a === 'object' ? true : String(a) === String(b);
+    const agree = (a: Value | undefined, b: unknown): boolean => a instanceof Formatted ? isText(b) && textJson(b) === a.json : a instanceof Time ? typeof b === 'string' && Math.abs(Date.parse(b) - a.ms) < 2000 : typeof b === 'string' && ids.has(b) ? ids.get(b) === a : Array.isArray(a) && Array.isArray(b) ? a.length === b.length : (a === null || a === undefined) ? b === null || b === undefined : typeof a === 'object' ? true : String(a) === String(b);
     for (const s of steps) {
         if (s.like && (s.kind === 'command' || s.kind === 'react')) {
             // written by hand: the model does what records the same, so that what comes after it can still be compared
-            const { c, x } = g.commands.get(s.like)!, first = steps.find(e => e.of === s.m.n)!, target = ids.get(first.m['stream']); w.now = time(s);
+            const { c, x } = g.commands.get(s.like)!, first = steps.find(e => e.of === s.m.n)!, target = ids.get(first.m['stream']); w.now = time(s); w.taken = true;
             try { const r = w.exec(c.name, x.name, Object.fromEntries(Object.entries(first.m['data'] as Record<string, Value>).filter(([k]) => x.inputs.some(i => i.name === k)).map(([k, v]) => [k, typeof v === 'string' && ids.has(v) ? ids.get(v)! : v])), target ? { target } : {}); if (r.target && !r.error) ids.set(first.m['stream'], r.target); } catch { /* then the model can't follow it */ }
             continue;
         }
         // a second delivery is the framework's promise, not the model's; a reaction the model doesn't name can't be compared
         if (s.kind !== 'command' && s.kind !== 'react' || !g.commands.has(s.ref ?? '') || s.m['how'] === 'again') continue;
         const { c, x, a } = g.commands.get(s.ref!)!, real = steps.filter(e => e.of === s.m.n), at = time(s); w.now = at;
-        const ask = steps.findLast(a => a.kind === 'ask' && a.ref === s.ref && a.when <= s.when + 5), refusal = steps.find(a => a.kind === 'refused' && a.story === s.story && a.ref === s.ref && a.m['trace'] === s.m['trace']);
+        const ask = askOf(steps, s), refusal = steps.find(a => a.kind === 'refused' && a.story === s.story && a.ref === s.ref && a.m['trace'] === s.m['trace']);
         if (s.kind === 'command') who = real[0] ? actor(real[0].m['who']) : ask?.m['by'] ?? who;
         const claims = s.kind === 'command' ? people[who] : undefined, code = String(refusal?.m['code'] ?? '');
         // whether somebody may is asked of the model only when it is known who they are
@@ -203,6 +207,7 @@ export function compare(g: Graph, steps: Step[], standIns: StandIns, people: Rec
             return steps.some(e => e.kind === 'event' && e.m['version'] === 1 && g.events.get(e.ref ?? '')?.a.name === gone) ? `its ${gone} was there before, or began in a change that was not compared` : `its ${gone} was there before`;
         };
         try {
+            w.taken = real.length > 0 && !refusal; // what the product recorded it has checked: what a text may hold, and what it leads to
             const body = (ask?.m['body']?.input ?? ask?.m['body'] ?? {}) as Record<string, Value>, target = real[0] ? ids.get(real[0].m['stream']) : ids.get(/[0-9a-f-]{36}/.exec(ask?.m['path'] ?? '')?.[0] ?? '');
             const run = s.kind === 'react' ? w.next(x.name) : w.exec(c.name, x.name, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, typeof v === 'string' && ids.has(v) ? ids.get(v)! : v])), { user: who, ...(target ? { target } : {}), ...(claims ? { claims } : {}) });
             if (refusal || !real.length) { if (run?.error && (!refusal || run.error.name.split('.').at(-1) === code.split('.').at(-1))) same++; else if (!run?.facts.length && !refusal) same++; else differs.push(`${x.name}: the product refuses (${refusal?.m['code'] ?? 'nothing recorded'}), the model ${run?.error ? `says ${run.error.name}` : 'allows it'}`); }
@@ -230,15 +235,22 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
     const minute = (at: number) => { first ||= at; const gone = at - first; return new Date(Math.floor(first / 6e4) * 6e4 + (gone < 6e4 ? 0 : Math.ceil(gone / 6e4) * 6e4)).toISOString().slice(0, 16); };
     const of = (s: Step) => steps.filter(e => e.of === s.m.n), fired = new Set(steps.filter(s => s.kind === 'fire' && s.m['how'] === 'as-if').map(s => s.m['id']));
     const emits = (e: Step) => { const ev = g.events.get(e.ref!)!, d = Object.entries(e.m['data'] as Record<string, unknown>).filter(([, v]) => v !== null && !(typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) && !Array.isArray(v) && typeof v !== 'object' && !(typeof v === 'string' && /^[0-9a-f]{8}-/.test(v) && !bound.has(v))); return `  then emits ${ev.entity ? ev.entity + '.' : ''}${e.title}${d.length ? ` { ${d.map(([k, v]) => `${k} <- ${typeof v === 'string' && bound.has(v) ? bound.get(v) : lit(v, enums)}`).join('  ')} }` : ''}`; };
+    /** The marks of every text that was recorded; that of an empty one is always the same. */
+    const texts = new Set(steps.filter(s => s.kind === 'event').flatMap(s => Object.values(s.m['data'] as Record<string, unknown>).filter(isText).map(t => new Formatted(t).mark))); texts.delete(emptyText.mark);
     const unknown = (a: AggregateIR) => `${/^[AEIOU]/.test(a.name) ? 'an' : 'a'} ${a.name} that no step of this test created`;
     const step = (x: CommandIR, a: AggregateIR, ask: Step | undefined, real: Step[], refusal: Step | undefined, at: number) => {
         const body = (ask?.m['body']?.input ?? ask?.m['body'] ?? {}) as Record<string, unknown>; who = real[0] ? actor(real[0].m['who']) : ask?.m['by'] ?? who;
-        const given = Object.entries(body).filter(([k, v]) => v !== null && x.inputs.some(i => i.name === k) && typeof v !== 'object'), stream = real[0]?.m['stream'] ?? /[0-9a-f-]{36}/.exec(ask?.m['path'] ?? '')?.[0];
+        const given = Object.entries(body).filter(([k, v]) => v !== null && x.inputs.some(i => i.name === k) && (typeof v !== 'object' || isText(v))), stream = real[0]?.m['stream'] ?? /[0-9a-f-]{36}/.exec(ask?.m['path'] ?? '')?.[0];
         const binds = x.kind === 'create' && real.length ? nameFor(a.name, taken) : undefined, on = stream && bound.get(stream);
         if (x.kind === 'change' && stream && !on && !a.perTenant) { out.push(`  // Here ${who} ran ${x.name} on ${unknown(a)}${refusal ? `, refused with ${refusal.m['code']}` : ''}: the language can't name it yet.`); return; }
-        named.add(who); out.push(`  ${refusal ? 'when' : 'given'} ${x.name}${given.length ? ` { ${given.map(([k, v]) => `${k} <- ${typeof v === 'string' && bound.has(v) ? bound.get(v) : lit(v, enums)}`).join('  ')} }` : ''}${on ? ` on ${on}` : ''} by ${/^[a-z]\w*$/i.test(who) ? who : JSON.stringify(who)} at ${minute(at)}${binds ? ` -> ${binds}` : ''}`);
+        const code = String(refusal?.m['code'] ?? ''), name = code.split('.').at(-1)!, started = marks(x, a), here = (why: string) => { out.push(`  // Here ${who} ran ${x.name}${on ? ` on ${on}` : ''}${refusal ? `, refused with ${code}` : ''}: ${why}`); };
+        // the mark of a text is made from the ids of its parts, which are new ones whenever a test runs
+        if (given.some(([k, v]) => started.has(k) && texts.has(String(v)) && !x.guards.some(q => refusal && q.error.name === name && marks({ ...x, guards: [q] }, a).has(k)))) { here(`it goes on from a text that was there, and the language can't name the mark of one yet.`); return; }
+        const more = given.flatMap(([k, v]) => isText(v) && (paragraphsOf(v)?.length ?? 2) > 1 ? [k] : []);
+        if (more.length && /^(Text|File)\./.test(code)) { here(`it was about what ${more.join(', ')} held, and a test gives a formatted text as words.`); return; }
+        for (const k of more) out.push(`  // ${k} had more than one plain paragraph: a test gives a formatted text as words, so here it is one paragraph.`);
+        named.add(who); out.push(`  ${refusal ? 'when' : 'given'} ${x.name}${given.length ? ` { ${given.map(([k, v]) => `${k} <- ${typeof v === 'string' && bound.has(v) ? bound.get(v) : isText(v) ? JSON.stringify(plainOf(v)) : lit(v, enums)}`).join('  ')} }` : ''}${on ? ` on ${on}` : ''} by ${/^[a-z]\w*$/i.test(who) ? who : JSON.stringify(who)} at ${minute(at)}${binds ? ` -> ${binds}` : ''}`);
         if (binds && stream) bound.set(stream, binds);
-        const code = String(refusal?.m['code'] ?? ''), name = code.split('.').at(-1)!;
         if (refusal) out.push(`  then error ${g.p.model.contexts.some(c => c.errors.some(e => e.name === name)) ? name : JSON.stringify(code)}`); else out.push(...real.filter(e => !/Due$/.test(e.title)).slice(0, 2).map(emits));
     };
     /** What a reaction recorded. What it created gets a name if somebody goes on with it. */
@@ -252,7 +264,7 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
     for (const s of base.length ? own : steps) {
         // refused before the change was looked at: whoever asked may not
         if (s.kind === 'ask' && g.commands.has(s.ref ?? '')) { const no = steps.find(q => q.kind === 'refused' && q.m['trace'] === s.m['trace']), { x, a } = g.commands.get(s.ref!)!; if (no && !steps.some(q => q.kind === 'command' && q.m['trace'] === s.m['trace'])) { alone = ''; ran = false; step(x, a, s, [], no, before || +s.m.at); } continue; }
-        if (s.kind === 'fire') { out.push(`  // Here ${s.title} ${s.m['how'] === 'again' ? 'was delivered a second time' : `was fired as if it had happened (${JSON.stringify(s.m['data'])})`}: the language can't say that yet.`); continue; }
+        if (s.kind === 'fire') { out.push(`  // Here ${s.title} ${s.m['how'] === 'again' ? 'was delivered a second time' : `was fired as if it had happened (${JSON.stringify(Object.fromEntries(Object.entries(s.m['data'] as Record<string, unknown>).map(([k, v]) => [k, isText(v) ? plainOf(v) : v])))})`}: the language can't say that yet.`); continue; }
         if (s.kind === 'call') { const a = steps.find(r => r.m.t === 'reply' && r.m['call'] === s.m['call']); out.push(`  // Here ${s.m['title']} was asked “${s.title}”${a ? ` and answered “${a.title}”` : ''}: the language can't say that yet.`); continue; }
         if (s.kind === 'send') { out.push(`  // Here ${s.m['title']} sent “${s.title}”${s.m['again'] ? ' once more' : ''}: the language can't say that yet.`); continue; }
         // written by hand: the model has no name for it, but maybe a command that records the same
@@ -267,7 +279,7 @@ export function modelTest(g: Graph, steps: Step[], people: Record<string, string
         if (s.kind === 'react' && s.alone && !skipped) { if (alone !== x.name) out.push(`  then runs ${x.name}`); alone = x.name; ran = false; out.push(...follow(s, real)); before = at; continue; }
         alone = '';
         if (s.kind === 'react') { if (skipped) { const h = Math.round((at - before) / 36e5); out.push(`  later ${h % 24 ? `${h} h` : `${h / 24} d`}`); } else if (!ran) out.push('  then reactions'); ran = true; out.push(...follow(s, real)); before = at; continue; }
-        ran = false; step(x, a, steps.findLast(q => q.kind === 'ask' && q.ref === s.ref && q.when <= s.when + 5), real, steps.find(q => q.kind === 'refused' && q.story === s.story), at); before = at;
+        ran = false; step(x, a, askOf(steps, s), real, steps.find(q => q.kind === 'refused' && q.story === s.story && q.m['trace'] === s.m['trace']), at); before = at;
     }
     // where the model names the people of its tests, everybody has to be one of them
     const roles = g.p.model.contexts.flatMap(c => c.roles), theirs = new Set(g.p.model.contexts.flatMap(c => c.people.map(p => p.name)));
