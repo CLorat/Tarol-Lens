@@ -79,3 +79,15 @@ test TheSameWordsAreAnotherText {
   when WriteRepairGuide { text <- "Take the wheel off."  startedFrom <- "81643a8cb1b8d458" } on guide by mo
   then emits nothing
 }
+test WrongDent {
+  given ListBikeModel { name <- "Long" } by staff -> model
+  given BuyCargoBike { code <- "C-1"  model <- model } by staff -> bike
+  when NoteDent { what <- "Scratch" } on bike by staff
+  then emits Dent.Found { what <- "Bump" }
+}
+test APumpOnAPlanThatIsNot {
+  given OpenStation { name <- "North" } by staff -> station
+  given AddArea { name <- "Yard"  station <- station } by staff -> area
+  when InstallPump { name <- "Pump 1"  area <- area } by staff
+  then list Pumps where placeOf == "0197a4b2-0000-7000-8000-000000000001" count 1
+}

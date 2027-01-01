@@ -24,7 +24,7 @@ const changed = async (more: { path: string; text: string }[], change = (t: stri
 
 test('every test of the example passes or says why it can’t play', async () => {
     const r = await play(model, []); assert.deepEqual(r.filter(x => x.outcome === 'failed'), []);
-    assert.deepEqual(r.filter(x => x.outcome === 'unplayable').map(x => x.test).sort(), ['AccessoryLoansCountTheirRidesOpenInvoices', 'DamageStoredAsNoted', 'DutyStoredAsNamed', 'DutyStoredWithoutASign', 'OverdueAfterADay', 'OverdueStoredWithItsTimeAsAt', 'OverdueStoredWithoutAFee']); assert.equal(r.length, 50);
+    assert.deepEqual(r.filter(x => x.outcome === 'unplayable').map(x => x.test).sort(), ['AccessoryLoansCountTheirRidesOpenInvoices', 'DamageStoredAsNoted', 'DutyStoredAsNamed', 'DutyStoredWithoutASign', 'OverdueAfterADay', 'OverdueStoredWithItsTimeAsAt', 'OverdueStoredWithoutAFee']); assert.equal(r.length, 51);
 });
 test('a wrong expectation fails, and says what the product did', async () => {
     const wrong = await changed([{ path: 'wrong.tarol', text: readFileSync(`${root}/tests/wrong.tarol`, 'utf8') }]);
@@ -33,6 +33,7 @@ test('a wrong expectation fails, and says what the product did', async () => {
         AnotherError: /ReturnTooEarly expected, the product says Rental\.BikeOut/, OkButRefused: /it was refused: Rental\.BikeOut/, GivenIsRefused: /StartRental was refused: Rental\.BikeOut/, NothingButSomething: /it recorded .*Started/, WrongCount: /Invoices has 1 such rows, the test expects 2/,
         AFindingThatIsNot: /the product has no finding rental-out-long/, WrongRow: /StationRentals\.bike is B-1, the test expects B-2/, AReactionIsRefused: /no MarkedOverdue; recorded: nothing|refused/,
         ATextThatIsTaken: /Text\.TooLong expected, the product allowed it/, ATextThatIsNotTaken: /it was refused: RepairGuide\.TextChanged/, TheSameWordsAreAnotherText: /it was refused: RepairGuide\.TextChanged/,
+        WrongDent: /Found\.what is Scratch, the test expects Bump/, APumpOnAPlanThatIsNot: /Pumps has 0 such rows, the test expects 1/,
     };
     const r = await play(wrong, Object.keys(says)); assert.equal(r.length, Object.keys(says).length);
     for (const x of r) { assert.equal(x.outcome, 'failed', `${x.test}: ${x.outcome} ${x.why ?? ''}`); assert.match(x.why!, says[x.test]!, x.test); }
