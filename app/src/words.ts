@@ -37,7 +37,7 @@ export function words(g: Graph, id: string, lang: string): string[] {
         for (const r of x.reads) { const other = L(`agg:${r.context}.${r.aggregate}`), by = readInput(r), own = readField(r); if (own) out.push(`Looks at the ${other} this ${a.name} names (${spaced(own)}): whoever uses it doesn’t say which one.`); else if (by) out.push(`Looks at the ${other} whoever uses it names (${spaced(by)}).`); }
         for (const s of x.skips) out.push(`Does nothing if ${say(s)}.`);
         for (const q of x.guards) { const err = c.errors.find(e => e.name === q.error.name && e.aggregate === q.error.aggregate); out.push(`${q.condition ? `Refused unless ${say(q.condition)}` : 'Checked by C# code'}: “${err?.labels[lang] ?? err?.labels['en'] ?? q.error.name}”`); }
-        if (x.inputs.some(f => isTextType(f.type))) out.push('Takes a request as long as the longest text; commands without one take a short one.');
+        if (!x.internal && x.inputs.some(f => isTextType(f.type))) out.push('Takes a request as long as the longest text; commands without one take a short one.');
         for (const w of textWrites(a, x)) if (w.field.text !== undefined && w.field.text !== 'code') {
             const r = w.field.text, looked = [...(r.targets ?? []).map(t => `a ${t}`), ...(r.images ? ['a picture'] : []), ...(r.blocks || r.inlines ? ['what a block of the application’s own names'] : [])];
             out.push(`Refused when ${spaced(w.input)} has something new that ${spaced(w.field.name)} may not hold; what was there may stay.`); if (looked.length) out.push(`Whether the things it newly names (${and(looked)}) are there for this person is looked up by C# code (KnownTargets).`);
