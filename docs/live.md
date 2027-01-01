@@ -197,23 +197,29 @@ that nothing kept after a week of **its** clock: who moves it on by eight days l
 ## Plans and places
 
 A plan (`PlanSheets`) is a list of sheets, each a name and a picture; a place (`PlaceOnPlan`) is a thing, one of its sheets and a spot on it. Both are
-stored as JSON. **[verified]** by `tests/plans.test.ts` and `tests/plans.spec.ts`, on the running example:
+stored as JSON. **[verified]** by `tests/plans.test.ts` and `tests/plans.spec.ts`, on the running example, and by `tests/rows.test.ts` without a host:
 
 * **Reading.** `2 sheets: Ground floor, Cellar` and `on “Ground floor”, 25 % from the left, 50 % from the top`; an absent place is *on no plan*. A place names
   its sheet only by an id, so the name comes from the plans that were recorded before; without one it is the end of the id.
 * **The inspector** says how many sheets a plan may have, whose plans a place may be on, which commands place, move and take off, that an event keeps its
   plan's pictures, and which lists are asked for one thing's plan or one sheet (`placeOf`, `placeSheet`). `rules in code` is among what is decided in C#.
 * **Checked as the product does:** the number of sheets, their names, a new picture's proportions; that the thing is one the place may be on now, that the
-  sheet is there and the spot on it. What stays as it was may stay, also when its sheet is gone.
+  sheet is there and the spot on it. What stays as it was may stay, also when its sheet is gone. Of a plan with several mistakes the product says all; the one the
+  lens knows has to be among them.
+* **What a command needs and doesn't get** is refused with `Required` before anything else is asked, as on the product: an empty place never takes something off. What a
+  single value may be (`length`, `range`) the lens doesn't check: such a refusal is among *not compared*.
 * **Only the product says** whether an uploaded picture is there, and how large it is: it reads both from the file. A refusal for it is among *not compared*, with the
   reason. The size of a new picture stands beside the comparison as *Only the product says: …*; everything else of that plan is compared.
-* **One row of an entity.** A command about one dent finds it by its id, and `Dent.NotFound` is known. Events of two dents are told apart.
+* **One row of an entity.** A command about one dent finds it by its id, and `Dent.NotFound` is known. Events of two dents are told apart. A row that is gone
+  doesn't leave its number to the next one.
 * **Play** has a line for each sheet. The lens makes up a blank picture of 1200 by 900 for a new one, and says so: it has no file, and only the product measures
-  one. A place is picked from the plans that are there, by clicking or in percent. A command on a row has a choice of the rows.
+  one. A place is picked from the plans that are there, by clicking or in percent; until one is picked, a command that needs a place can't be run. A command on a
+  row has a choice of the rows.
 * **As if …** offers the plans that were recorded here, and *on no plan*. A plan stays as it is there: its pictures are files of the product.
 * **In a test** neither a plan nor a place can be given yet, except `null`, and one row can't be named. So a recorded test has a comment for these steps, with what was
   given in words, and for what follows from them; a new dent with a place is recorded without it, and that is said. `tarol-lens test` plays what a test can
-  say. The pictures go through an address of the host's own (`MapPlanPictures`), which the model doesn't name, so no step is made up for it.
+  say. The pictures go through an address of the host's own (`MapPlanPictures`), which the model doesn't name, so no step is made up for it. What was refused
+  because something was missing, or a value was too long, is a comment as well: the language refuses such a test, or the lens couldn't play it.
 * **In a browser test** a click on the plan is a click at the same spot, and a key is pressed as often as somebody pressed it. Who drags the plan or turns the
   wheel gets a comment: the lens can't do that again.
 

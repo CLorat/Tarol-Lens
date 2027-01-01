@@ -26,6 +26,10 @@ Built with Tarol `0.8.0-beta.18`.
   (*Not placed yet*) is found again; the recorded step could not run.
 - *Changes* shows when a plan, a place or a text may hold something else, and the fields of entities; such a version was left out as if nothing had changed.
 - *Play* offers every command somebody may run: after the ninth they were left out without a word.
+- A command that isn't given what it needs is refused with `Required`, in *Play* and in the comparison; the model allowed it, or took a thing off its plan. What a single
+  value may be (`length`, `range`) is among what isn't compared, and what the product refused has no effect on what is compared after it.
+- A row that is gone doesn't leave its number to the next one: the comparison mixed up two rows, and *Play* could not open a form for them.
+- *As if …* and *Deliver again* say that a product has no reactions, instead of a `NullReferenceException`.
 
 ### In 0.8.0-beta.17: formatted texts, and who did what at the same moment
 
