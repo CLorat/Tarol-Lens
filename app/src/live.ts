@@ -83,7 +83,7 @@ export class Reader {
     add(m: Msg) {
         if (m.t === 'act') {
             const who = m['by'] ?? page, open = this.middle(who, true); this.acts.set(`${who} ${m['act']}`, open.id);
-            const what = m['what'] === 'fill' ? `types “${m['value']}”` : m['what'] === 'select' ? `chooses “${m['value']}”` : 'clicks';
+            const what = m['what'] === 'fill' ? `types “${m['value']}”` : m['what'] === 'select' ? `chooses “${m['value']}”` : m['what'] === 'point' ? `clicks there, at ${m['spot'].join(' | ')}` : m['what'] === 'key' ? `presses ${m['value']}${m['times'] > 1 ? ` ${m['times']} times` : ''}` : m['what'] === 'moves' ? 'moves what is in it' : 'clicks';
             this.put({ when: +m.at, kind: 'act', title: m['what'] === 'fill' ? `${m['name']}: ${m['value']}` : m['name'], sub: `${m['by'] ? `${m['by']} ` : ''}${what}${m['dialog'] ? ` in “${m['dialog']}”` : ''}`, story: open.id, lane: who, m });
         } else if (m.t === 'test') this.test(m);
         else if (m.t === 'state') this.stages.push(m as Stage);
@@ -411,8 +411,9 @@ export function browserTest(steps: Step[], name = 'recorded'): string {
             // a page read again has lost its open dialog
             if (!m['dialog'] && stale.delete(who)) out.push(...acts.splice(0), `  await lens.reload(${p});${alone ? ' // a person comes back later' : ''}`);
             if (m['value'] === '(a file)') { acts.push(`  // Here somebody chose a file${m['name'] ? ` for ${q(m['name'])}` : ''}${m['dialog'] ? ` in ${q(m['dialog'])}` : ''}: the lens doesn't keep it. Choose one with setInputFiles.`); continue; }
+            if (m['what'] === 'moves') { acts.push(`  // Here somebody moved what is in ${q(m['name'])}, by dragging or with the wheel: the lens can't do that again, so a click in it afterwards may be at another spot.`); continue; }
             if (m['rich']) acts.push(`  // ${m['rich'] === 'plain' ? 'An editor for formatted text: only its words are typed here.' : 'What was typed had looks (headings, lists, pictures): only its words are typed here.'}`);
-            const at = `${m['dialog'] ? `${p}.getByRole('dialog', { name: ${q(m['dialog'])} })` : p}${row ? `.getByRole('row').filter({ hasText: ${q(row)} })` : ''}.getByRole(${q(m['role'])}, { name: ${q(m['name'])}, exact: true })`; acts.push(`  await ${at}.${m['what'] === 'fill' ? `fill(${q(m['value'])})` : m['what'] === 'select' ? `selectOption({ label: ${q(m['value'])} })` : 'click()'};`);
+            const at = `${m['dialog'] ? `${p}.getByRole('dialog', { name: ${q(m['dialog'])} })` : p}${row ? `.getByRole('row').filter({ hasText: ${q(row)} })` : ''}.${m['role'] === 'summary' ? `locator('summary', { hasText: ${q(m['name'])} })` : `getByRole(${q(m['role'])}, { name: ${q(m['name'])}, exact: true })`}`; acts.push(`  ${m['times'] > 1 ? `for (let n = 0; n < ${m['times']}; n++) ` : ''}await ${at}.${m['what'] === 'point' ? `click({ position: { x: ${m['spot'][0]}, y: ${m['spot'][1]} } })` : m['what'] === 'key' ? `press(${q(m['value'])})` : m['what'] === 'fill' ? `fill(${q(m['value'])})` : m['what'] === 'select' ? `selectOption({ label: ${q(m['value'])} })` : 'click()'};`);
         } else if (s.kind === 'event') { add(`lens.recorded(${q(s.title)})`); for (const x of pages.keys()) if (x !== steps.findLast(a => a.kind === 'act' && a.when < s.when)?.lane) stale.add(x); }
         else if (s.kind === 'refused' && m.t === 'response') add(`lens.refused(${q(String(m['code']))})`);
     }
