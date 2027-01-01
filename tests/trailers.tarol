@@ -1,0 +1,50 @@
+context Yard
+
+/// Rows as the example doesn't have them: a lamp names a bay of its own and has its place on the plan of that. A scratch may have one at once.
+aggregate Bay {
+  name: String
+  plan: PlanSheets? (max 3)
+  event Opened { name: String }
+  event Drawn { plan: PlanSheets }
+}
+
+aggregate Trailer {
+  code: String
+  home: Bay
+  rounds: Int = 0
+
+  entity Lamp in lamps {
+    name: String
+    bay: Bay
+    spot: PlaceOnPlan? (on bay)
+    event Fitted creates { name: String  bay: Bay }
+    event Moved { at: PlaceOnPlan?  apply spot <- event.at }
+    event Removed deletes { }
+  }
+  entity Scratch in scratches {
+    what: String
+    spot: PlaceOnPlan? (on this with home.plan)
+    event Seen creates { what: String  spot: PlaceOnPlan? }
+  }
+
+  event Bought { code: String  home: Bay }
+  event Checked { rounds: Int }
+
+  error NotPlaced conflict en "Nobody has said where a scratch is."
+}
+
+command OpenBay creates Bay { name: String (length 1..20)  emits Opened from input }
+command DrawBay on Bay { plan: PlanSheets  skip when input.plan == plan  emits Drawn from input }
+command BuyTrailer creates Trailer { code: String  home: Bay  reads Bay at input.home  emits Bought from input }
+command FitLamp on Trailer { name: String  bay: Bay  reads Bay at input.bay  emits Lamp.Fitted from input }
+command MoveLamp on Trailer { lamp: Guid  spot: PlaceOnPlan  skip when input.spot == lamp.spot  emits Lamp.Moved at input.lamp { at <- input.spot } }
+command TakeLampOff on Trailer { lamp: Guid  skip when lamp.spot == null  emits Lamp.Moved at input.lamp { at <- null } }
+command RemoveLamp on Trailer { lamp: Guid  emits Lamp.Removed at input.lamp }
+command SeeScratch on Trailer { what: String  spot: PlaceOnPlan?  emits Scratch.Seen from input }
+/// Asks where the scratches are, and only as a guard.
+command CheckTrailer on Trailer {
+  guard found: all(scratches, s => s.spot != null) raises NotPlaced
+  emits Checked { rounds <- rounds + 1 }
+}
+
+role Keeper { can execute OpenBay, DrawBay, BuyTrailer, FitLamp, MoveLamp, TakeLampOff, RemoveLamp, SeeScratch, CheckTrailer  can read Bay, Trailer }

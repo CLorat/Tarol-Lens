@@ -481,13 +481,15 @@ export class World {
         if (!about || grants.some(g => !g.condition || this.eval(g.condition, about) === true)) return;
         const own = grants.find(g => g.error)?.error; throw own ? this.errorOf(own) : new Refused('Auth.Forbidden', 'Forbidden');
     }
+    /** A new row's id. It counts every row there ever was: one that is gone doesn't leave its id to the next. */
+    private nextRow(entity: EntityIR, self: Instance): string { const of = `${entity.name}#${self.id}`, n = (this.count.get(of) ?? 0) + 1; this.count.set(of, n); return `${of}/${n}`; }
     private apply(c: ContextIR, a: AggregateIR, self: Instance, ev: EventIR, data: Rec, entity: EntityIR | undefined, at: Value | undefined, f: Fact) {
         self.version++;
         const s: Scope = { ctx: c, names: new Map([['event', { ...data, stream: self.id }]]), self, now: this.now, user: '' };
         const list = (n: string) => (self.fields[n] as Rec[] | undefined) ?? [];
         if (entity) {
             if (at !== undefined && at !== null) f.item = String(isRec(at) ? at['id'] : at);
-            if (ev.role === 'creates') { const item: Rec = { id: `${entity.name}#${self.id}/${list(entity.collection).length + 1}`, $type: entity.name }; for (const f of entity.fields) item[f.name] = data[f.name] ?? initialOf(f.type); f.item = String(item['id']); self.fields[entity.collection] = [...list(entity.collection), item]; }
+            if (ev.role === 'creates') { const item: Rec = { id: this.nextRow(entity, self), $type: entity.name }; for (const f of entity.fields) item[f.name] = data[f.name] ?? initialOf(f.type); f.item = String(item['id']); self.fields[entity.collection] = [...list(entity.collection), item]; }
             else if (ev.role === 'deletes') self.fields[entity.collection] = list(entity.collection).filter(x => !same(x['id'], isRec(at ?? null) ? (at as Rec)['id'] : at));
             else self.fields[entity.collection] = list(entity.collection).map(x => same(x['id'], isRec(at ?? null) ? (at as Rec)['id'] : at) ? { ...x, ...Object.fromEntries(Object.entries(data).filter(([k]) => entity.fields.some(f => f.name === k))) } : x);
         } else for (const f of ev.fields) if (a.fields.some(x => x.name === f.name)) self.fields[f.name] = data[f.name] ?? null;
